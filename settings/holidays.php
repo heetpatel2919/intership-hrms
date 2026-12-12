@@ -10,6 +10,7 @@ require_once __DIR__ . '/../includes/auth.php';
 
 require_login();
 require_admin();
+ensure_holiday_employee_scope_column();
 
 // Upgrade older installations to support the official public-holiday category.
 $holidayTypeColumn = db_select_one("SHOW COLUMNS FROM holidays LIKE 'holiday_type'");
@@ -66,9 +67,11 @@ if (is_post()) {
 }
 
 $holidays = db_select(
-    'SELECT id, name, holiday_date AS date, holiday_type AS type,
-            is_recurring AS recurring, description
-     FROM holidays ORDER BY holiday_date, name'
+    'SELECT h.id, h.name, h.holiday_date AS date, h.holiday_type AS type,
+            h.is_recurring AS recurring, h.description, h.employee_id,
+            CONCAT(e.first_name, " ", e.last_name) AS employee_name
+     FROM holidays h LEFT JOIN employees e ON e.id = h.employee_id
+     ORDER BY h.holiday_date, h.name'
 );
 include __DIR__ . '/../includes/header.php';
 ?>
@@ -102,6 +105,7 @@ include __DIR__ . '/../includes/header.php';
                         <tr>
                             <th>Date</th>
                             <th>Name</th>
+                            <th>Applies To</th>
                             <th>Type</th>
                             <th>Recurring</th>
                             <th>Description</th>
@@ -113,6 +117,7 @@ include __DIR__ . '/../includes/header.php';
                         <tr>
                             <td class="fw-medium"><?= format_date($holiday['date']) ?></td>
                             <td><?= e($holiday['name']) ?></td>
+                            <td><?= $holiday['employee_id'] ? e($holiday['employee_name']) : 'All employees' ?></td>
                             <td>
                                 <?php
                                 $typeColors = [

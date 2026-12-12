@@ -44,7 +44,7 @@ $halfDayEnabled = get_app_setting('leave_allow_half_day', '1') === '1';
 $allowWeekendLeave = get_app_setting('leave_allow_weekend_leave', '0') === '1';
 $allowHolidayLeave = get_app_setting('leave_allow_holiday_leave', '1') === '1';
 $allowNegativeBalance = get_app_setting('leave_allow_negative_balance', '0') === '1';
-$holidayDatesForUi = $allowHolidayLeave ? [] : holiday_dates_between(date('Y-01-01'), date('Y-12-31', strtotime('+1 year')));
+$holidayDatesForUi = $allowHolidayLeave ? [] : holiday_dates_between(date('Y-01-01'), date('Y-12-31', strtotime('+1 year')), (int) $employeeId);
 $minLeaveDate = date('Y-m-d', strtotime('+' . max(0, (int) get_app_setting('leave_advance_notice', '1')) . ' days'));
 $formData = [
     'leave_type_id' => '',
@@ -98,7 +98,7 @@ if (is_post()) {
         if ($formData['start_date'] && $formData['end_date'] && validate_date($formData['start_date']) && validate_date($formData['end_date'])) {
             $start = strtotime($formData['start_date']);
             $end = strtotime($formData['end_date']);
-            $holidayDates = $allowHolidayLeave ? [] : holiday_dates_between($formData['start_date'], $formData['end_date']);
+            $holidayDates = $allowHolidayLeave ? [] : holiday_dates_between($formData['start_date'], $formData['end_date'], (int) $employeeId);
             $current = $start;
             while ($current <= $end) {
                 $isWorkingDay = $allowWeekendLeave || date('N', $current) < 6;

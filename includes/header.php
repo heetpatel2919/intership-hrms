@@ -16,6 +16,9 @@ if ($user && $userDisplayName === '') $userDisplayName = $user['username'] ?? 'U
 $userInitials = $user ? strtoupper(mb_substr($user['first_name'] ?? '', 0, 1) . mb_substr($user['last_name'] ?? '', 0, 1)) : '';
 if ($user && $userInitials === '') $userInitials = strtoupper(mb_substr($user['username'] ?? 'U', 0, 1));
 $flash = flash();
+$themePalette = branding_theme_palette();
+$themeKey = get_app_setting('branding_theme_color', 'primary');
+$activeTheme = $themePalette[$themeKey] ?? $themePalette['primary'];
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -37,6 +40,13 @@ $flash = flash();
     
     <!-- Custom CSS -->
     <link href="<?= APP_URL ?>/assets/css/app.css" rel="stylesheet">
+    <style>
+        :root {
+            --primary: <?= e($activeTheme['primary']) ?>;
+            --primary-hover: <?= e($activeTheme['hover']) ?>;
+            --primary-light: <?= e($activeTheme['light']) ?>;
+        }
+    </style>
     
     <!-- CSRF Token for AJAX -->
     <meta name="csrf-token" content="<?= e(CSRF_TOKEN) ?>">

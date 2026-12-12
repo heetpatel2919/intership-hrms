@@ -11,6 +11,27 @@ require_once __DIR__ . '/../includes/auth.php';
 require_login();
 require_admin();
 
+$themePalette = branding_theme_palette();
+$themeColor = get_app_setting('branding_theme_color', 'primary');
+if (!isset($themePalette[$themeColor])) {
+    $themeColor = 'primary';
+}
+
+if (is_post() && input('branding_action') === 'save_theme') {
+    if (!verify_csrf()) {
+        redirect(APP_URL . '/settings/branding.php', 'Your session expired. Please try again.', 'error');
+    }
+
+    $selectedTheme = input('theme_color');
+    if (!isset($themePalette[$selectedTheme])) {
+        redirect(APP_URL . '/settings/branding.php', 'Choose a valid color theme.', 'error');
+    }
+
+    save_app_settings(['branding_theme_color' => $selectedTheme]);
+    log_activity('branding_theme_update', 'Updated the application color theme');
+    redirect(APP_URL . '/settings/branding.php', 'Color theme saved.', 'success');
+}
+
 $pageTitle = 'Branding';
 
 include __DIR__ . '/../includes/header.php';
@@ -97,13 +118,16 @@ include __DIR__ . '/../includes/header.php';
             <div class="card-body">
                 <p class="text-muted mb-4">Choose a color theme for the application. This will update the primary color throughout the interface.</p>
                 
-                <div class="row g-3">
+                <form method="POST" action="">
+                    <?= csrf_field() ?>
+                    <input type="hidden" name="branding_action" value="save_theme">
+                    <div class="row g-3">
                     <div class="col-md-3">
                         <div class="theme-option border rounded p-3 text-center">
                             <div class="color-preview bg-primary mb-2 rounded" style="height: 60px;"></div>
                             <h6>Default Blue</h6>
                             <div class="form-check">
-                                <input class="form-check-input" type="radio" name="theme_color" value="primary" checked>
+                                <input class="form-check-input" type="radio" name="theme_color" value="primary" <?= $themeColor === 'primary' ? 'checked' : '' ?> required>
                                 <label class="form-check-label">Default</label>
                             </div>
                         </div>
@@ -113,7 +137,7 @@ include __DIR__ . '/../includes/header.php';
                             <div class="color-preview bg-success mb-2 rounded" style="height: 60px;"></div>
                             <h6>Green</h6>
                             <div class="form-check">
-                                <input class="form-check-input" type="radio" name="theme_color" value="success">
+                                <input class="form-check-input" type="radio" name="theme_color" value="success" <?= $themeColor === 'success' ? 'checked' : '' ?> required>
                                 <label class="form-check-label">Green</label>
                             </div>
                         </div>
@@ -123,7 +147,7 @@ include __DIR__ . '/../includes/header.php';
                             <div class="color-preview bg-danger mb-2 rounded" style="height: 60px;"></div>
                             <h6>Red</h6>
                             <div class="form-check">
-                                <input class="form-check-input" type="radio" name="theme_color" value="danger">
+                                <input class="form-check-input" type="radio" name="theme_color" value="danger" <?= $themeColor === 'danger' ? 'checked' : '' ?> required>
                                 <label class="form-check-label">Red</label>
                             </div>
                         </div>
@@ -133,7 +157,7 @@ include __DIR__ . '/../includes/header.php';
                             <div class="color-preview bg-warning mb-2 rounded" style="height: 60px;"></div>
                             <h6>Orange</h6>
                             <div class="form-check">
-                                <input class="form-check-input" type="radio" name="theme_color" value="warning">
+                                <input class="form-check-input" type="radio" name="theme_color" value="warning" <?= $themeColor === 'warning' ? 'checked' : '' ?> required>
                                 <label class="form-check-label">Orange</label>
                             </div>
                         </div>
@@ -143,7 +167,7 @@ include __DIR__ . '/../includes/header.php';
                             <div class="color-preview bg-info mb-2 rounded" style="height: 60px;"></div>
                             <h6>Cyan</h6>
                             <div class="form-check">
-                                <input class="form-check-input" type="radio" name="theme_color" value="info">
+                                <input class="form-check-input" type="radio" name="theme_color" value="info" <?= $themeColor === 'info' ? 'checked' : '' ?> required>
                                 <label class="form-check-label">Cyan</label>
                             </div>
                         </div>
@@ -153,7 +177,7 @@ include __DIR__ . '/../includes/header.php';
                             <div class="color-preview bg-secondary mb-2 rounded" style="height: 60px;"></div>
                             <h6>Gray</h6>
                             <div class="form-check">
-                                <input class="form-check-input" type="radio" name="theme_color" value="secondary">
+                                <input class="form-check-input" type="radio" name="theme_color" value="secondary" <?= $themeColor === 'secondary' ? 'checked' : '' ?> required>
                                 <label class="form-check-label">Gray</label>
                             </div>
                         </div>
@@ -163,7 +187,7 @@ include __DIR__ . '/../includes/header.php';
                             <div class="color-preview" style="height: 60px; background: #8b5cf6;"></div>
                             <h6>Purple</h6>
                             <div class="form-check">
-                                <input class="form-check-input" type="radio" name="theme_color" value="purple">
+                                <input class="form-check-input" type="radio" name="theme_color" value="purple" <?= $themeColor === 'purple' ? 'checked' : '' ?> required>
                                 <label class="form-check-label">Purple</label>
                             </div>
                         </div>
@@ -173,7 +197,7 @@ include __DIR__ . '/../includes/header.php';
                             <div class="color-preview" style="height: 60px; background: #ec4899;"></div>
                             <h6>Pink</h6>
                             <div class="form-check">
-                                <input class="form-check-input" type="radio" name="theme_color" value="pink">
+                                <input class="form-check-input" type="radio" name="theme_color" value="pink" <?= $themeColor === 'pink' ? 'checked' : '' ?> required>
                                 <label class="form-check-label">Pink</label>
                             </div>
                         </div>
@@ -183,18 +207,19 @@ include __DIR__ . '/../includes/header.php';
                             <div class="color-preview" style="height: 60px; background: #14b8a6;"></div>
                             <h6>Teal</h6>
                             <div class="form-check">
-                                <input class="form-check-input" type="radio" name="theme_color" value="teal">
+                                <input class="form-check-input" type="radio" name="theme_color" value="teal" <?= $themeColor === 'teal' ? 'checked' : '' ?> required>
                                 <label class="form-check-label">Teal</label>
                             </div>
                         </div>
                     </div>
-                </div>
+                    </div>
                 
-                <div class="mt-4">
-                    <button type="submit" class="btn btn-primary">
-                        <i class="bi bi-save me-2"></i> Save Theme
-                    </button>
-                </div>
+                    <div class="mt-4">
+                        <button type="submit" class="btn btn-primary">
+                            <i class="bi bi-save me-2"></i> Save Theme
+                        </button>
+                    </div>
+                </form>
             </div>
         </div>
     </div>

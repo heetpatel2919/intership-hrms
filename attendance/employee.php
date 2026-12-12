@@ -29,8 +29,8 @@ if (!$employee) {
 
 $daysInMonth = cal_days_in_month(CAL_GREGORIAN, $month, $year);
 $monthName = date('F Y', mktime(0, 0, 0, $month, 1, $year));
-$attendancePeriod = attendance_work_period_for_month($month, $year);
-$monthHolidayNames = holiday_names_between(sprintf('%04d-%02d-01', $year, $month), date('Y-m-t', strtotime(sprintf('%04d-%02d-01', $year, $month))));
+$attendancePeriod = attendance_work_period_for_month($month, $year, $employeeId);
+$monthHolidayNames = holiday_names_between(sprintf('%04d-%02d-01', $year, $month), date('Y-m-t', strtotime(sprintf('%04d-%02d-01', $year, $month))), $employeeId);
 
 $prevMonth = $month === 1 ? 12 : $month - 1;
 $prevYear = $month === 1 ? $year - 1 : $year;

@@ -72,8 +72,11 @@ if (is_post()) {
             redirect(APP_URL . '/settings/attendance.php', 'One or more numeric settings are outside the allowed range', 'error');
         }
     }
+    // Coordinate fields only belong to the check-in settings form. Other
+    // settings forms (especially notifications) do not submit them.
     foreach (['attendance_office_lat' => [-90, 90], 'attendance_office_lng' => [-180, 180]] as $key => [$min, $max]) {
-        if ($values[$key] !== '' && (!is_numeric($values[$key]) || $values[$key] < $min || $values[$key] > $max)) {
+        if (isset($values[$key]) && $values[$key] !== ''
+            && (!is_numeric($values[$key]) || $values[$key] < $min || $values[$key] > $max)) {
             redirect(APP_URL . '/settings/attendance.php', 'Office coordinates are invalid', 'error');
         }
     }

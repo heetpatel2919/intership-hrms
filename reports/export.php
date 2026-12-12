@@ -269,6 +269,12 @@ function exportAttendance($subtype) {
         $holidayAttendanceFilter = $holidayDates
             ? ' AND a.attendance_date NOT IN (' . implode(', ', array_fill(0, count($holidayDates), '?')) . ')'
             : '';
+        $employeeHolidayAttendanceFilter = ' AND NOT EXISTS (
+            SELECT 1 FROM holidays eh WHERE eh.employee_id = e.id
+              AND ((eh.is_recurring = 0 AND eh.holiday_date = a.attendance_date)
+                OR (eh.is_recurring = 1 AND MONTH(eh.holiday_date) = MONTH(a.attendance_date)
+                    AND DAYOFMONTH(eh.holiday_date) = DAYOFMONTH(a.attendance_date)))
+        )';
         $data = db_select(
             "SELECT e.id AS employee_db_id, e.employee_id, e.first_name, e.last_name, d.name as department_name,
                     COUNT(a.id) as total_records,
@@ -283,6 +289,7 @@ function exportAttendance($subtype) {
                  AND DAYOFWEEK(a.attendance_date) BETWEEN 2 AND 6
                  AND a.attendance_date <= ?
                  {$holidayAttendanceFilter}
+                 {$employeeHolidayAttendanceFilter}
              LEFT JOIN leave_applications approved_leave ON approved_leave.employee_id = e.id
                  AND approved_leave.status = 'approved'
                  AND a.attendance_date BETWEEN approved_leave.start_date AND approved_leave.end_date
@@ -297,12 +304,13 @@ function exportAttendance($subtype) {
 
         $approvedLeaveDays = approved_leave_days_for_month($month, $year, $attendancePeriod['end_date']);
         foreach ($data as &$row) {
+            $employeePeriod = attendance_work_period_for_month($month, $year, (int) $row['employee_db_id']);
             $approvedDays = $approvedLeaveDays[(int) $row['employee_db_id']] ?? 0.0;
             $row['leave_count'] = (float) $row['leave_count'] + (float) $approvedDays;
             $recordedDays = (float) $row['present_count'] + (float) $row['late_count']
                 + (float) $row['half_day_count'] + (float) $row['absent_count'] + (float) $row['leave_count'];
-            $row['absent_count'] += max(0, $attendancePeriod['working_days'] - $recordedDays);
-            $row['working_days'] = $attendancePeriod['working_days'];
+            $row['absent_count'] += max(0, $employeePeriod['working_days'] - $recordedDays);
+            $row['working_days'] = $employeePeriod['working_days'];
         }
         unset($row);
     }

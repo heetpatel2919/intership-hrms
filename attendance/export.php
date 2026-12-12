@@ -145,8 +145,6 @@ function exportMonthly() {
     
     $daysInMonth = cal_days_in_month(CAL_GREGORIAN, $month, $year);
     $monthStart = sprintf('%04d-%02d-01', $year, $month);
-    $attendancePeriod = attendance_work_period_for_month($month, $year);
-    $holidayNamesForMonth = holiday_names_between($monthStart, date('Y-m-t', strtotime($monthStart)));
     
     // Get employees
     $where = 'WHERE e.status = "active"';
@@ -191,6 +189,8 @@ function exportMonthly() {
     
     foreach ($employees as $emp) {
         $empAtt = $attLookup[$emp['id']] ?? [];
+        $employeeAttendancePeriod = attendance_work_period_for_month($month, $year, (int) $emp['id']);
+        $employeeHolidayNames = holiday_names_between($monthStart, date('Y-m-t', strtotime($monthStart)), (int) $emp['id']);
         
         $summary = ['present' => 0, 'late' => 0, 'half_day' => 0, 'absent' => 0, 'on_leave' => 0, 'working_days' => 0];
         $dailyStatuses = [];
@@ -204,12 +204,12 @@ function exportMonthly() {
                 continue;
             }
 
-            if (isset($holidayNamesForMonth[$date])) {
-                $dailyStatuses[] = $holidayNamesForMonth[$date];
+            if (isset($employeeHolidayNames[$date])) {
+                $dailyStatuses[] = $employeeHolidayNames[$date];
                 continue;
             }
 
-            if ($date > $attendancePeriod['end_date']) {
+            if ($date > $employeeAttendancePeriod['end_date']) {
                 $dailyStatuses[] = 'Upcoming';
                 continue;
             }
@@ -281,7 +281,7 @@ function exportEmployee() {
     $daysInMonth = cal_days_in_month(CAL_GREGORIAN, $month, $year);
     $monthStart = sprintf('%04d-%02d-01', $year, $month);
     $monthEnd = date('Y-m-t', strtotime($monthStart));
-    $monthHolidayNames = holiday_names_between($monthStart, $monthEnd);
+    $monthHolidayNames = holiday_names_between($monthStart, $monthEnd, $employeeId);
     
     // Get attendance
     $attendance = db_select('SELECT * FROM attendance WHERE employee_id = ? AND MONTH(attendance_date) = ? AND YEAR(attendance_date) = ? ORDER BY attendance_date', [$employeeId, $month, $year]);

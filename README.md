@@ -70,12 +70,11 @@ C:\wamp64\www\hrms\
 
 ### 2. Create Database
 1. Open phpMyAdmin (http://localhost/phpmyadmin)
-2. Create new database: `hrms_db` (utf8mb4_unicode_ci)
-3. Import `database/hrms_db.sql`
+2. Import `database/hrms_all_in_one.sql` (it creates and selects `hrms_db`)
 
-The schema import creates an empty HRMS with default leave types and holiday records. For local demonstrations only, optionally import `database/demo_seed.sql` immediately afterward into a fresh database. Do not import the demo seed into a live database; it adds fictional employees, attendance, leave, and payroll records.
+The all-in-one file includes the current schema, default leave types and holiday records, and fictional demo employees, attendance, leave, and payroll records. Import it only into a fresh database. Review and remove the demo data before using the installation for real company records.
 
-For an existing installation, run `database/migrations/20261211_add_app_settings_and_holidays.sql` once before using persisted settings and holidays.
+Do not import this file over an existing HRMS database; it is a fresh-install package.
 
 ### 3. Configure Database Connection
 Local WAMP development defaults to `localhost`, database `hrms_db`, and the WAMP `root` account. These defaults are for local development only. Production refuses the root account and an empty password.
@@ -187,7 +186,7 @@ hrms/
 │   ├── holidays.php         # Holiday management
 │   └── leave.php            # Leave policies, workflows, encashment
 ├── database/
-│   └── hrms_db.sql          # Complete schema + seed data
+│   └── hrms_all_in_one.sql  # Current schema + default and demo data; fresh installs
 ├── uploads/
 │   ├── profiles/            # Employee profile photos
 │   └── documents/           # Document uploads

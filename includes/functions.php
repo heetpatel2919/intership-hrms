@@ -143,6 +143,22 @@ function save_app_settings(array $values): void
     }
 }
 
+/** Approved application accent themes and their CSS variable values. */
+function branding_theme_palette(): array
+{
+    return [
+        'primary' => ['primary' => '#2563eb', 'hover' => '#1d4ed8', 'light' => '#dbeafe'],
+        'success' => ['primary' => '#16a34a', 'hover' => '#15803d', 'light' => '#dcfce7'],
+        'danger' => ['primary' => '#dc2626', 'hover' => '#b91c1c', 'light' => '#fee2e2'],
+        'warning' => ['primary' => '#f59e0b', 'hover' => '#d97706', 'light' => '#fef3c7'],
+        'info' => ['primary' => '#0ea5e9', 'hover' => '#0284c7', 'light' => '#e0f2fe'],
+        'secondary' => ['primary' => '#64748b', 'hover' => '#475569', 'light' => '#f1f5f9'],
+        'purple' => ['primary' => '#8b5cf6', 'hover' => '#7c3aed', 'light' => '#ede9fe'],
+        'pink' => ['primary' => '#ec4899', 'hover' => '#db2777', 'light' => '#fce7f3'],
+        'teal' => ['primary' => '#14b8a6', 'hover' => '#0d9488', 'light' => '#ccfbf1'],
+    ];
+}
+
 /**
  * Sanitize output for HTML
  */
@@ -680,14 +696,37 @@ function is_weekend(string $date): bool
     return date('N', strtotime($date)) >= 6;
 }
 
+/** Ensure holidays can optionally apply to one employee instead of the whole organization. */
+function ensure_holiday_employee_scope_column(): void
+{
+    static $checked = false;
+    if ($checked) return;
+    $column = db_select_one("SHOW COLUMNS FROM holidays LIKE 'employee_id'");
+    if (!$column) {
+        db()->exec('ALTER TABLE holidays ADD COLUMN employee_id INT NULL AFTER id, ADD INDEX idx_holiday_employee_date (employee_id, holiday_date)');
+    }
+    $indexes = db_select('SHOW INDEX FROM holidays');
+    $indexNames = array_unique(array_column($indexes, 'Key_name'));
+    if (in_array('uk_holiday_name_date', $indexNames, true)) {
+        db()->exec('ALTER TABLE holidays DROP INDEX uk_holiday_name_date, ADD UNIQUE KEY uk_holiday_name_date_scope (name, holiday_date, employee_id)');
+    } elseif (!in_array('uk_holiday_name_date_scope', $indexNames, true)) {
+        db()->exec('ALTER TABLE holidays ADD UNIQUE KEY uk_holiday_name_date_scope (name, holiday_date, employee_id)');
+    }
+    $checked = true;
+}
+
 /** Return configured holiday names by date, expanding annual holidays. */
-function holiday_names_between(string $startDate, string $endDate): array
+function holiday_names_between(string $startDate, string $endDate, ?int $employeeId = null): array
 {
     if (!validate_date($startDate) || !validate_date($endDate) || $startDate > $endDate) return [];
+    ensure_holiday_employee_scope_column();
+    $scopeFilter = $employeeId !== null ? ' AND (employee_id IS NULL OR employee_id = ?)' : ' AND employee_id IS NULL';
+    $holidayParams = [$startDate, $endDate];
+    if ($employeeId !== null) $holidayParams[] = $employeeId;
     $rows = db_select(
         'SELECT name, holiday_date, is_recurring FROM holidays
-         WHERE (is_recurring = 0 AND holiday_date BETWEEN ? AND ?) OR is_recurring = 1',
-        [$startDate, $endDate]
+         WHERE ((is_recurring = 0 AND holiday_date BETWEEN ? AND ?) OR is_recurring = 1)' . $scopeFilter,
+        $holidayParams
     );
     $names = [];
     $startYear = (int) substr($startDate, 0, 4);
@@ -735,13 +774,13 @@ function leave_year_for_date(string $date): int
 }
 
 /** Return holiday dates that fall in a validated date range, including annual repeats. */
-function holiday_dates_between(string $startDate, string $endDate): array
+function holiday_dates_between(string $startDate, string $endDate, ?int $employeeId = null): array
 {
-    return array_keys(holiday_names_between($startDate, $endDate));
+    return array_keys(holiday_names_between($startDate, $endDate, $employeeId));
 }
 
 /** Return the report period and scheduled Monday-to-Friday days for a month. */
-function attendance_work_period_for_month(int $month, int $year): array
+function attendance_work_period_for_month(int $month, int $year, ?int $employeeId = null): array
 {
     if ($month < 1 || $month > 12 || $year < 1) {
         return ['start_date' => '', 'end_date' => '', 'working_days' => 0, 'holidays' => []];
@@ -760,7 +799,7 @@ function attendance_work_period_for_month(int $month, int $year): array
     }
 
     $periodEnd = $calendarEnd < $today ? $calendarEnd : $today;
-    $holidays = holiday_names_between($monthStart, $periodEnd);
+    $holidays = holiday_names_between($monthStart, $periodEnd, $employeeId);
     $workingDays = 0;
     for ($date = new DateTimeImmutable($monthStart), $lastDate = new DateTimeImmutable($periodEnd);
         $date <= $lastDate;
@@ -816,7 +855,7 @@ function payroll_attendance_deduction(int $employeeId, int $month, int $year, fl
     if ($periodEnd < $monthStart) {
         return ['absent_days' => 0, 'half_days' => 0, 'scheduled_days' => 0, 'deduction' => 0.0];
     }
-    $holidayNames = holiday_names_between($monthStart, $monthEnd);
+    $holidayNames = holiday_names_between($monthStart, $monthEnd, $employeeId);
     $scheduledDays = 0;
     $attendanceByDate = [];
     $attendanceRows = db_select(
@@ -890,8 +929,6 @@ function approved_leave_days_for_month(int $month, int $year, ?string $throughDa
     if ($monthEnd < $monthStart) {
         return [];
     }
-    $holidayNames = holiday_names_between($monthStart, $monthEnd);
-
     $applications = db_select(
         'SELECT employee_id, start_date, end_date, total_days
          FROM leave_applications
@@ -904,11 +941,12 @@ function approved_leave_days_for_month(int $month, int $year, ?string $throughDa
         $startDate = $application['start_date'] > $monthStart ? $application['start_date'] : $monthStart;
         $endDate = $application['end_date'] < $monthEnd ? $application['end_date'] : $monthEnd;
 
+        $employeeHolidayNames = holiday_names_between($monthStart, $monthEnd, (int) $application['employee_id']);
         $days = 0.0;
         $date = new DateTimeImmutable($startDate);
         $lastDate = new DateTimeImmutable($endDate);
         while ($date <= $lastDate) {
-            if ((int) $date->format('N') < 6 && !isset($holidayNames[$date->format('Y-m-d')])) {
+            if ((int) $date->format('N') < 6 && !isset($employeeHolidayNames[$date->format('Y-m-d')])) {
                 $isHalfDay = $startDate === $endDate && (float) $application['total_days'] < 1.0;
                 $days += $isHalfDay ? (float) $application['total_days'] : 1.0;
             }

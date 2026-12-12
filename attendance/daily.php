@@ -10,6 +10,7 @@ require_once __DIR__ . '/../includes/auth.php';
 
 require_login();
 require_hr();
+ensure_holiday_employee_scope_column();
 
 $pageTitle = 'Daily Attendance';
 $pageScripts = ['attendance-daily'];
@@ -18,6 +19,46 @@ $pageScripts = ['attendance-daily'];
 $date = input('date', date('Y-m-d'));
 if (!validate_date($date)) {
     $date = date('Y-m-d');
+}
+
+// HR can declare a one-day company holiday from this attendance view.
+if (is_post()) {
+    if (!verify_csrf()) {
+        http_response_code(403);
+        exit('Invalid CSRF token');
+    }
+    if (input('action') !== 'mark_holiday') {
+        redirect(APP_URL . '/attendance/daily.php?date=' . rawurlencode($date), 'Invalid request', 'error');
+    }
+
+    $holidayName = trim(input('holiday_name'));
+    $scope = input('holiday_scope', 'all');
+    $holidayEmployeeId = $scope === 'all' ? null : (ctype_digit($scope) ? (int) $scope : 0);
+    if ($holidayName === '' || strlen($holidayName) > 100) {
+        redirect(APP_URL . '/attendance/daily.php?date=' . rawurlencode($date), 'Enter a holiday name (up to 100 characters)', 'error');
+    }
+    if ($scope !== 'all' && ($holidayEmployeeId < 1
+        || !db_select_one('SELECT id FROM employees WHERE id = ? AND status = "active"', [$holidayEmployeeId]))) {
+        redirect(APP_URL . '/attendance/daily.php?date=' . rawurlencode($date), 'Select an active employee or choose all employees', 'error');
+    }
+    if (db_select_one('SELECT id FROM holidays WHERE name = ? AND holiday_date = ? AND employee_id <=> ? LIMIT 1', [$holidayName, $date, $holidayEmployeeId])) {
+        redirect(APP_URL . '/attendance/daily.php?date=' . rawurlencode($date), 'This holiday is already recorded for that scope', 'error');
+    }
+    try {
+        db_insert('holidays', [
+            'employee_id' => $holidayEmployeeId,
+            'name' => $holidayName,
+            'holiday_date' => $date,
+            'holiday_type' => 'company',
+            'is_recurring' => 0,
+            'description' => trim(input('holiday_description')) ?: null,
+        ]);
+        $scopeLabel = $scope === 'all' ? 'all employees' : 'employee ID ' . $holidayEmployeeId;
+        log_activity('holiday_create', "HR marked {$holidayName} on {$date} for {$scopeLabel} from Daily Attendance");
+        redirect(APP_URL . '/attendance/daily.php?date=' . rawurlencode($date), 'Holiday marked successfully', 'success');
+    } catch (PDOException $e) {
+        redirect(APP_URL . '/attendance/daily.php?date=' . rawurlencode($date), 'A holiday is already recorded for this date', 'error');
+    }
 }
 
 $prevDate = date('Y-m-d', strtotime($date . ' -1 day'));
@@ -124,7 +165,9 @@ $stats = [
 
 foreach ($allEmployees as $emp) {
     $att = $attendanceLookup[$emp['id']] ?? null;
-    if ($nonWorkingLabel !== null) {
+    $employeeHolidayNames = holiday_names_between($date, $date, (int) $emp['id']);
+    $employeeNonWorkingLabel = attendance_non_working_label($date, $employeeHolidayNames);
+    if ($employeeNonWorkingLabel !== null) {
         $stats['non_working']++;
     } elseif ($att) {
         $stats[$att['status']] = ($stats[$att['status']] ?? 0) + 1;
@@ -219,7 +262,7 @@ include __DIR__ . '/../includes/header.php';
 <div class="search-filter-bar">
     <form method="GET" class="row g-3 align-items-end">
         <input type="hidden" name="date" value="<?= e($date) ?>">
-        <div class="col-md-4">
+        <div class="col-md-3">
             <label class="form-label visually-hidden">Search</label>
             <div class="input-group">
                 <span class="input-group-text"><i class="bi bi-search"></i></span>
@@ -249,7 +292,7 @@ include __DIR__ . '/../includes/header.php';
                 <option value="no_record" <?= $statusFilter === 'no_record' ? 'selected' : '' ?>>No Record</option>
             </select>
         </div>
-        <div class="col-md-4 d-flex gap-2">
+        <div class="col-md-3 d-flex gap-2">
             <button type="submit" class="btn btn-primary">
                 <i class="bi bi-funnel me-1"></i> Filter
             </button>
@@ -257,8 +300,51 @@ include __DIR__ . '/../includes/header.php';
                 <i class="bi bi-x-circle"></i>
             </a>
         </div>
+        <div class="col-md-2 text-md-end">
+            <?php if ($nonWorkingLabel !== null && isset($holidayNames[$date])): ?>
+                <span class="badge bg-secondary py-2 px-3"><i class="bi bi-calendar-check me-1"></i><?= e($nonWorkingLabel) ?></span>
+            <?php else: ?>
+                <button type="button" class="btn btn-outline-primary text-nowrap" data-bs-toggle="modal" data-bs-target="#markHolidayModal">
+                    <i class="bi bi-calendar-plus me-1"></i> Mark This Day as Holiday
+                </button>
+            <?php endif; ?>
+        </div>
     </form>
 </div>
+
+<?php if (!($nonWorkingLabel !== null && isset($holidayNames[$date]))): ?>
+<div class="modal fade" id="markHolidayModal" tabindex="-1" aria-labelledby="markHolidayModalLabel" aria-hidden="true">
+    <div class="modal-dialog">
+        <form action="<?= APP_URL ?>/attendance/daily.php" method="POST" class="modal-content">
+            <?= csrf_field() ?>
+            <input type="hidden" name="action" value="mark_holiday">
+            <input type="hidden" name="date" value="<?= e($date) ?>">
+            <div class="modal-header">
+                <h5 class="modal-title" id="markHolidayModalLabel">Mark Day as Holiday</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <p class="text-muted">Choose who the holiday applies to on <strong><?= format_date($date, 'l, d F Y') ?></strong>. The selected employee or all employees will have this day excluded from working-day and absence totals.</p>
+                <label for="holidayScope" class="form-label">Apply to</label>
+                <select class="form-select" id="holidayScope" name="holiday_scope">
+                    <option value="all">All employees</option>
+                    <?php foreach ($allEmployees as $holidayEmployee): ?>
+                        <option value="<?= (int) $holidayEmployee['id'] ?>"><?= e($holidayEmployee['first_name'] . ' ' . $holidayEmployee['last_name'] . ' (' . $holidayEmployee['employee_id'] . ')') ?></option>
+                    <?php endforeach; ?>
+                </select>
+                <label for="holidayName" class="form-label">Holiday name <span class="text-danger">*</span></label>
+                <input type="text" class="form-control" id="holidayName" name="holiday_name" maxlength="100" required placeholder="e.g. Company Holiday">
+                <label for="holidayDescription" class="form-label mt-3">Note (optional)</label>
+                <textarea class="form-control" id="holidayDescription" name="holiday_description" rows="2" maxlength="500" placeholder="Optional details"></textarea>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                <button type="submit" class="btn btn-primary"><i class="bi bi-calendar-check me-1"></i> Mark Holiday</button>
+            </div>
+        </form>
+    </div>
+</div>
+<?php endif; ?>
 
 <!-- Attendance Table -->
 <div class="card">
@@ -288,7 +374,9 @@ include __DIR__ . '/../includes/header.php';
                         <?php foreach ($paginatedEmployees as $emp): 
                             $att = $attendanceLookup[$emp['id']] ?? $openAttendanceLookup[$emp['id']] ?? null;
                             $isOnLeave = false;
-                            $isNonWorking = $nonWorkingLabel !== null;
+            $employeeHolidayNames = holiday_names_between($date, $date, (int) $emp['id']);
+            $employeeNonWorkingLabel = attendance_non_working_label($date, $employeeHolidayNames);
+            $isNonWorking = $employeeNonWorkingLabel !== null;
                             
                             if (!$att && !$isNonWorking) {
                                 $onLeave = db_select_one(
@@ -323,7 +411,7 @@ include __DIR__ . '/../includes/header.php';
                                         <span class="badge bg-warning text-dark ms-1">Late</span>
                                     <?php endif; ?>
                                 <?php elseif ($isNonWorking): ?>
-                                    <span class="text-muted"><?= e($nonWorkingLabel) ?></span>
+                                    <span class="text-muted"><?= e($employeeNonWorkingLabel) ?></span>
                                 <?php elseif ($isOnLeave): ?>
                                     <span class="text-muted">On Leave</span>
                                 <?php else: ?>
@@ -348,7 +436,7 @@ include __DIR__ . '/../includes/header.php';
                             </td>
                             <td>
                                 <?php if ($isNonWorking): ?>
-                                    <span class="badge bg-secondary"><?= e($nonWorkingLabel) ?></span>
+                                    <span class="badge bg-secondary"><?= e($employeeNonWorkingLabel) ?></span>
                                     <?php if ($att && $att['check_in']): ?><small class="d-block text-muted">Punch: <?= e(ucfirst(str_replace('_', ' ', $att['status']))) ?></small><?php endif; ?>
                                 <?php elseif ($att): ?>
                                     <?= status_badge($att['status']) ?>

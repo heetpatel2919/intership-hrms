@@ -28,7 +28,6 @@ $nextYear = $month === 12 ? $year + 1 : $year;
 
 $daysInMonth = cal_days_in_month(CAL_GREGORIAN, $month, $year);
 $monthName = date('F Y', mktime(0, 0, 0, $month, 1, $year));
-$attendancePeriod = attendance_work_period_for_month($month, $year);
 
 // Pagination
 $page = max(1, input_int('page', 1));
@@ -73,6 +72,7 @@ foreach ($attendanceRecords as $att) {
 $employeeSummaries = [];
 foreach ($allEmployees as $emp) {
     $empAtt = $attendanceLookup[$emp['id']] ?? [];
+    $employeeAttendancePeriod = attendance_work_period_for_month($month, $year, (int) $emp['id']);
     
     $summary = [
         'employee' => $emp,
@@ -93,10 +93,10 @@ foreach ($allEmployees as $emp) {
         if ($dayOfWeek >= 6) continue;
 
         // Public, company and manually entered holidays are not scheduled workdays.
-        if (isset($attendancePeriod['holidays'][$date])) continue;
+        if (isset($employeeAttendancePeriod['holidays'][$date])) continue;
 
         // Match the monthly reports: future weekdays are not part of this period yet.
-        if ($date > $attendancePeriod['end_date']) continue;
+        if ($date > $employeeAttendancePeriod['end_date']) continue;
         
         $summary['working_days']++;
         

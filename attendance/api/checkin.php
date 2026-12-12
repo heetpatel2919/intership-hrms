@@ -40,7 +40,7 @@ if (!$employee) {
 $employeeId = $employee['id'];
 $today = date('Y-m-d');
 $now = date('Y-m-d H:i:s');
-$nonWorkingLabel = attendance_non_working_label($today, holiday_names_between($today, $today));
+$nonWorkingLabel = attendance_non_working_label($today, holiday_names_between($today, $today, (int) $employeeId));
 if ($nonWorkingLabel !== null) {
     echo json_encode(['success' => false, 'message' => $nonWorkingLabel . ' is a non-working day. Check-in is unavailable.']);
     exit;

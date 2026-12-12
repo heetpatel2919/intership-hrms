@@ -450,11 +450,10 @@ INSERT INTO designations (department_id, name, description) VALUES
 ## Database Setup Instructions (phpMyAdmin)
 
 1. Open phpMyAdmin (http://localhost/phpmyadmin)
-2. Click "New" → Enter database name: `hrms_db` → Collation: `utf8mb4_unicode_ci` → Create
-3. Select `hrms_db` → Import → Choose `database/hrms_db.sql` → Go
-4. Verify all 11 tables created
-5. Verify foreign key constraints in Structure view
-6. Create the first administrator at `http://localhost/hrms/setup.php`
+2. Import `database/hrms_all_in_one.sql`; it creates and selects `hrms_db`
+3. This file includes fictional demo records; use it only for a fresh install and clean the demo records before using real company data
+4. Verify the tables and foreign key constraints in Structure view
+5. Create the first administrator at `http://localhost/hrms/setup.php`
 
 ---
 
@@ -464,4 +463,4 @@ For schema changes after initial deployment:
 1. Create migration files in `database/migrations/`
 2. Format: `YYYYMMDD_HHMMSS_description.sql`
 3. Track applied migrations in a `migrations` table
-4. Never modify deployed `hrms_db.sql` directly
+4. Keep the fresh-install package `database/hrms_all_in_one.sql` synchronized with the current schema
