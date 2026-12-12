@@ -54,7 +54,7 @@ A professional Human Resource Management System built with Core PHP, MySQL, and 
 
 ## Requirements
 
-- PHP 8.0 or higher
+- PHP 8.0 or higher for local development; production requires PHP 8.3.37 or newer
 - MySQL 5.7+ / MariaDB 10.3+
 - Apache 2.4+ (via WAMP/XAMPP)
 - PDO MySQL extension enabled
