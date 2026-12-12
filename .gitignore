@@ -1,0 +1,42 @@
+# HRMS - Git Ignore
+
+# Dependencies
+vendor/
+node_modules/
+
+# Environment
+config/.env.php
+
+# Logs
+logs/*.log
+*.log
+backups/
+
+# Uploads
+uploads/profiles/*
+uploads/documents/*
+!uploads/profiles/.gitkeep
+!uploads/documents/.gitkeep
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Database
+*.sql
+!database/hrms_db.sql
+!database/demo_seed.sql
+
+# Temporary files
+*.tmp
+*.temp
+temp/
+
+# PHP
+php_errors.log

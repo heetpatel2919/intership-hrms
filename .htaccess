@@ -1,0 +1,12 @@
+Options -Indexes
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    # Never serve source control, configuration, logs, database scripts or backups.
+    RewriteRule (^|/)\.(?!well-known/acme-challenge/) - [F,L]
+    RewriteRule ^(config|database|logs|backups)(/|$) - [F,L,NC]
+</IfModule>
+
+<FilesMatch "(?i)^(\.env|\.git|.*\.(sql|log|bak|backup|zip|gz|tmp))$">
+    Require all denied
+</FilesMatch>
