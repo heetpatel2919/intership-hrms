@@ -32,6 +32,7 @@ Thumbs.db
 *.sql
 !database/hrms_db.sql
 !database/demo_seed.sql
+!database/migrations/*.sql
 
 # Temporary files
 *.tmp
