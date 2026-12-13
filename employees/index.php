@@ -202,13 +202,15 @@ include __DIR__ . '/../includes/header.php';
                                     <a href="<?= APP_URL ?>/employees/edit.php?id=<?= $emp['id'] ?>" class="btn btn-outline-secondary" title="Edit">
                                         <i class="bi bi-pencil"></i>
                                     </a>
-                                    <form action="<?= APP_URL ?>/employees/delete.php" method="POST" class="d-inline" onsubmit="return confirm('Are you sure you want to deactivate this employee?');">
-                                        <?= csrf_field() ?>
-                                        <input type="hidden" name="id" value="<?= $emp['id'] ?>">
-                                        <button type="submit" class="btn btn-outline-danger" title="Deactivate">
-                                            <i class="bi bi-trash"></i>
-                                        </button>
-                                    </form>
+                                    <?php if (is_admin()): ?>
+                                        <form action="<?= APP_URL ?>/employees/delete.php" method="POST" class="d-inline" onsubmit="return confirm('Open the archive and offboarding options for this employee?');">
+                                            <?= csrf_field() ?>
+                                            <input type="hidden" name="id" value="<?= $emp['id'] ?>">
+                                            <button type="submit" class="btn btn-outline-danger" title="Offboard employee">
+                                                <i class="bi bi-person-x"></i>
+                                            </button>
+                                        </form>
+                                    <?php endif; ?>
                                 </div>
                             </td>
                         </tr>

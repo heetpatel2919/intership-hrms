@@ -68,6 +68,10 @@ if (is_post()) {
             'account_username' => trim(input('account_username')),
         ];
         $newLoginPassword = input('account_password');
+        $offboardingTarget = in_array($formData['status'], ['inactive', 'terminated'], true)
+            && $formData['status'] !== $employee['status']
+            ? $formData['status']
+            : null;
         
         // Validation
         if (!$formData['department_id']) $errors['department_id'] = 'Department is required';
@@ -93,6 +97,9 @@ if (is_post()) {
         }
         if (!in_array($formData['status'], ['active', 'inactive', 'on_leave', 'terminated'])) {
             $errors['status'] = 'Invalid status';
+        }
+        if ($offboardingTarget !== null && !is_admin()) {
+            $errors['status'] = 'Only an administrator can offboard an employee and purge linked records.';
         }
         if ($employeeLogin) {
             if (!preg_match('/^[A-Za-z0-9._-]{3,50}$/', $formData['account_username'])) {
@@ -147,7 +154,8 @@ if (is_post()) {
                 'date_of_birth' => $formData['date_of_birth'] ?: null,
                 'gender' => $formData['gender'] ?: null,
                 'date_of_joining' => $formData['date_of_joining'],
-                'status' => $formData['status'],
+                // Keep the current status until the admin confirms archive and data cleanup.
+                'status' => $offboardingTarget !== null ? $employee['status'] : $formData['status'],
                 'profile_photo' => $profilePhoto,
                 ], 'id = ?', [$employeeId]);
 
@@ -173,6 +181,9 @@ if (is_post()) {
 
             if (empty($errors)) {
                 log_activity('employee_update', "Updated employee: {$employee['employee_id']} ({$formData['first_name']} {$formData['last_name']})");
+                if ($offboardingTarget !== null) {
+                    redirect(APP_URL . '/employees/offboard.php?id=' . $employeeId . '&status=' . $offboardingTarget);
+                }
                 redirect(APP_URL . '/employees/view.php?id=' . $employeeId, 'Employee updated successfully!', 'success');
             }
         }
