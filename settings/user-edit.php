@@ -39,7 +39,7 @@ $errors = [];
 if (!$username) $errors['username'] = 'Username is required';
 if (!$email) $errors['email'] = 'Email is required';
 elseif (!validate_email($email)) $errors['email'] = 'Invalid email format';
-if (!in_array($role, ['admin', 'hr'])) $errors['role'] = 'Invalid role';
+if (!in_array($role, ['admin', 'hr', 'employee'])) $errors['role'] = 'Invalid role';
 
 $existing = db_select_one('SELECT id FROM users WHERE username = ? AND id != ?', [$username, $userId]);
 if ($existing) $errors['username'] = 'Username already exists';

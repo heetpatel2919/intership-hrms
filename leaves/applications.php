@@ -9,7 +9,6 @@ require_once __DIR__ . '/../includes/functions.php';
 require_once __DIR__ . '/../includes/auth.php';
 
 require_login();
-require_hr();
 
 $pageTitle = 'Leave Applications';
 $pageScripts = ['leaves-applications'];
@@ -20,14 +19,15 @@ $isAdminOrHR = is_admin() || is_hr();
 // Get employee ID for current user (if applicable)
 $myEmployeeId = null;
 if ($user) {
-    $emp = db_select_one('SELECT id FROM employees WHERE user_id = ?', [$user['id']]);
+    $employeeLink = $user['role'] === 'employee' ? 'employee_user_id' : 'user_id';
+    $emp = db_select_one('SELECT id FROM employees WHERE ' . $employeeLink . ' = ?', [$user['id']]);
     if ($emp) $myEmployeeId = $emp['id'];
 }
 
 // Pagination
 $page = max(1, input_int('page', 1));
 $perPage = DEFAULT_PAGE_SIZE;
-$search = trim(input('search', ''));
+$search = $isAdminOrHR ? trim(input('search', '')) : '';
 $statusFilter = input('status', '');
 $typeFilter = input_int('type', 0);
 $departmentFilter = input_int('department', 0);
@@ -138,6 +138,7 @@ include __DIR__ . '/../includes/header.php';
 <!-- Filters -->
 <div class="search-filter-bar">
     <form method="GET" class="row g-3 align-items-end">
+        <?php if ($isAdminOrHR): ?>
         <div class="col-md-3">
             <label class="form-label visually-hidden">Search</label>
             <div class="input-group">
@@ -145,6 +146,7 @@ include __DIR__ . '/../includes/header.php';
                 <input type="text" class="form-control" name="search" placeholder="Search employee..." value="<?= e($search) ?>">
             </div>
         </div>
+        <?php endif; ?>
         <div class="col-md-2">
             <label class="form-label visually-hidden">Status</label>
             <select class="form-select" name="status">

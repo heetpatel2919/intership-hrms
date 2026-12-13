@@ -27,9 +27,10 @@ auto_checkout_stale_attendance_records(true);
 
 $user = current_user();
 $requestedEmployeeId = input_int('employee_id');
+$selfEmployeeLink = $user['role'] === 'employee' ? 'employee_user_id' : 'user_id';
 $employee = ((is_admin() || is_hr()) && $requestedEmployeeId > 0)
     ? db_select_one('SELECT id FROM employees WHERE id = ? AND status = "active"', [$requestedEmployeeId])
-    : db_select_one('SELECT id FROM employees WHERE user_id = ? AND status = "active"', [$user['id']]);
+    : db_select_one('SELECT id FROM employees WHERE ' . $selfEmployeeLink . ' = ? AND status = "active"', [$user['id']]);
 
 if (!$employee) {
     echo json_encode(['success' => false, 'message' => $requestedEmployeeId > 0

@@ -38,11 +38,13 @@ $user = $user ? db_select_one('SELECT * FROM users WHERE id = ?', [$user['id']])
 $employee = null;
 
 if ($user) {
-    $employee = db_select_one('SELECT e.*, d.name as department_name, dg.name as designation_name FROM employees e LEFT JOIN departments d ON e.department_id = d.id LEFT JOIN designations dg ON e.designation_id = dg.id WHERE e.user_id = ?', [$user['id']]);
+    $employeeLink = $user['role'] === 'employee' ? 'employee_user_id' : 'user_id';
+    $employee = db_select_one('SELECT e.*, d.name as department_name, dg.name as designation_name FROM employees e LEFT JOIN departments d ON e.department_id = d.id LEFT JOIN designations dg ON e.designation_id = dg.id WHERE e.' . $employeeLink . ' = ?', [$user['id']]);
 }
 
 $profileFirstName = $employee['first_name'] ?? $user['first_name'] ?? '';
 $profileLastName = $employee['last_name'] ?? $user['last_name'] ?? '';
+$profileUsername = $user['username'] ?? '';
 $profilePhone = trim((string) ($employee['phone'] ?? '')) !== ''
     ? $employee['phone']
     : ($user['phone'] ?? '');
@@ -62,6 +64,7 @@ if (is_post() && input('action') === 'update_profile') {
         $profileFirstName = $firstName;
         $profileLastName = $lastName;
         $email = trim(strtolower(input('email')));
+        $profileUsername = trim(input('username', $user['username']));
         $phone = trim(input('phone'));
         $address = trim(input('address'));
         $profilePhone = $phone;
@@ -69,6 +72,9 @@ if (is_post() && input('action') === 'update_profile') {
         
         if (!$firstName) $errors['first_name'] = 'First name is required';
         if (!$lastName) $errors['last_name'] = 'Last name is required';
+        if ($user['role'] === 'employee' && !preg_match('/^[A-Za-z0-9._-]{3,50}$/', $profileUsername)) {
+            $errors['username'] = 'Use 3–50 letters, numbers, dots, underscores, or hyphens.';
+        }
         if (!$email) $errors['email'] = 'Email is required';
         elseif (!validate_email($email)) $errors['email'] = 'Invalid email format';
         if ($phone && !validate_phone($phone)) $errors['phone'] = 'Invalid phone number';
@@ -81,16 +87,26 @@ if (is_post() && input('action') === 'update_profile') {
                     $errors['email'] = 'Email already in use';
                 }
             }
+            if ($user['role'] === 'employee' && $profileUsername !== $user['username']) {
+                $existingUsername = db_select_one('SELECT id FROM users WHERE username = ? AND id != ?', [$profileUsername, $user['id']]);
+                if ($existingUsername) $errors['username'] = 'That username is already in use';
+            }
             
             if (empty($errors)) {
-                db_update('users', [
+                $userUpdate = [
                     'first_name' => $firstName,
                     'last_name' => $lastName,
                     'email' => $email,
                     'phone' => $phone ?: null,
                     'address' => $address ?: null,
-                ], 'id = ?', [$user['id']]);
+                ];
+                if ($user['role'] === 'employee') $userUpdate['username'] = $profileUsername;
+                db_update('users', $userUpdate, 'id = ?', [$user['id']]);
+                if ($user['role'] === 'employee' && $profileUsername !== $user['username']) {
+                    clear_login_failures($user['username'], $profileUsername);
+                }
                 $_SESSION['email'] = $email;
+                $_SESSION['username'] = $profileUsername;
 
                 if ($employee) {
                     db_update('employees', [
@@ -109,7 +125,7 @@ if (is_post() && input('action') === 'update_profile') {
                 $user = current_user();
                 $user = $user ? db_select_one('SELECT * FROM users WHERE id = ?', [$user['id']]) : null;
                 if ($employee) {
-                    $employee = db_select_one('SELECT e.*, d.name as department_name, dg.name as designation_name FROM employees e LEFT JOIN departments d ON e.department_id = d.id LEFT JOIN designations dg ON e.designation_id = dg.id WHERE e.user_id = ?', [$user['id']]);
+                    $employee = db_select_one('SELECT e.*, d.name as department_name, dg.name as designation_name FROM employees e LEFT JOIN departments d ON e.department_id = d.id LEFT JOIN designations dg ON e.designation_id = dg.id WHERE e.' . $employeeLink . ' = ?', [$user['id']]);
                 }
             }
         }
@@ -267,6 +283,14 @@ include __DIR__ . '/../includes/header.php';
                                 <div class="invalid-feedback"><?= e($errors['email']) ?></div>
                             <?php endif; ?>
                         </div>
+                        <?php if ($user['role'] === 'employee'): ?>
+                        <div class="col-md-6">
+                            <label for="username" class="form-label">Login Username <span class="text-danger">*</span></label>
+                            <input type="text" class="form-control <?= isset($errors['username']) ? 'is-invalid' : '' ?>" id="username" name="username" value="<?= e($profileUsername) ?>" minlength="3" maxlength="50" pattern="[A-Za-z0-9._-]+" required autocomplete="username">
+                            <?php if (isset($errors['username'])): ?><div class="invalid-feedback"><?= e($errors['username']) ?></div><?php endif; ?>
+                            <div class="form-text">Change the username you use to sign in. Change your password from the Change Password page.</div>
+                        </div>
+                        <?php endif; ?>
                         <div class="col-md-6">
                             <label for="phone" class="form-label">Phone</label>
                             <input type="tel" class="form-control <?= isset($errors['phone']) ? 'is-invalid' : '' ?>" id="phone" name="phone" value="<?= e($profilePhone) ?>" placeholder="10-digit mobile number" pattern="[6-9]\d{9}">

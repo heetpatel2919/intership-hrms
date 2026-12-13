@@ -10,6 +10,7 @@ require_once __DIR__ . '/../includes/auth.php';
 
 require_login();
 require_hr();
+ensure_employee_login_schema();
 
 $employeeId = input_int('id');
 if (!$employeeId) {
@@ -20,6 +21,9 @@ $employee = db_select_one('SELECT * FROM employees WHERE id = ?', [$employeeId])
 if (!$employee) {
     redirect(APP_URL . '/employees/', 'Employee not found', 'error');
 }
+$employeeLogin = !empty($employee['employee_user_id'])
+    ? db_select_one('SELECT id, username FROM users WHERE id = ? AND role = "employee"', [$employee['employee_user_id']])
+    : null;
 
 $pageTitle = 'Edit Employee: ' . $employee['first_name'] . ' ' . $employee['last_name'];
 $pageScripts = ['employee-form'];
@@ -41,6 +45,7 @@ $formData = [
     'gender' => $employee['gender'],
     'date_of_joining' => $employee['date_of_joining'],
     'status' => $employee['status'],
+    'account_username' => $employeeLogin['username'] ?? '',
 ];
 
 if (is_post()) {
@@ -60,7 +65,9 @@ if (is_post()) {
             'gender' => input('gender'),
             'date_of_joining' => input('date_of_joining'),
             'status' => input('status', 'active'),
+            'account_username' => trim(input('account_username')),
         ];
+        $newLoginPassword = input('account_password');
         
         // Validation
         if (!$formData['department_id']) $errors['department_id'] = 'Department is required';
@@ -86,6 +93,17 @@ if (is_post()) {
         }
         if (!in_array($formData['status'], ['active', 'inactive', 'on_leave', 'terminated'])) {
             $errors['status'] = 'Invalid status';
+        }
+        if ($employeeLogin) {
+            if (!preg_match('/^[A-Za-z0-9._-]{3,50}$/', $formData['account_username'])) {
+                $errors['account_username'] = 'Use 3–50 letters, numbers, dots, underscores, or hyphens.';
+            } else {
+                $existingUsername = db_select_one('SELECT id FROM users WHERE username = ? AND id != ?', [$formData['account_username'], $employeeLogin['id']]);
+                if ($existingUsername) $errors['account_username'] = 'That username is already in use.';
+            }
+            if ($newLoginPassword !== '' && ($passwordError = password_policy_error($newLoginPassword)) !== null) {
+                $errors['account_password'] = $passwordError;
+            }
         }
         
         // Handle profile photo upload
@@ -116,7 +134,9 @@ if (is_post()) {
         }
         
         if (empty($errors)) {
-            db_update('employees', [
+            try {
+                db()->beginTransaction();
+                db_update('employees', [
                 'department_id' => $formData['department_id'],
                 'designation_id' => $formData['designation_id'],
                 'first_name' => $formData['first_name'],
@@ -129,11 +149,32 @@ if (is_post()) {
                 'date_of_joining' => $formData['date_of_joining'],
                 'status' => $formData['status'],
                 'profile_photo' => $profilePhoto,
-            ], 'id = ?', [$employeeId]);
-            
-            log_activity('employee_update', "Updated employee: {$employee['employee_id']} ({$formData['first_name']} {$formData['last_name']})");
-            
-            redirect(APP_URL . '/employees/view.php?id=' . $employeeId, 'Employee updated successfully!', 'success');
+                ], 'id = ?', [$employeeId]);
+
+                if ($employeeLogin) {
+                    $loginUpdate = [
+                        'username' => $formData['account_username'],
+                        'first_name' => $formData['first_name'],
+                        'last_name' => $formData['last_name'],
+                        'email' => $formData['email'],
+                    ];
+                    if ($newLoginPassword !== '') {
+                        $loginUpdate['password'] = hash_password($newLoginPassword);
+                        $loginUpdate['must_change_password'] = 1;
+                    }
+                    db_update('users', $loginUpdate, 'id = ? AND role = "employee"', [$employeeLogin['id']]);
+                    clear_login_failures($employeeLogin['username'], $formData['account_username']);
+                }
+                db()->commit();
+            } catch (Throwable $e) {
+                if (db()->inTransaction()) db()->rollBack();
+                $errors['db'] = 'Unable to save employee changes. Please check that the login username and email are unique.';
+            }
+
+            if (empty($errors)) {
+                log_activity('employee_update', "Updated employee: {$employee['employee_id']} ({$formData['first_name']} {$formData['last_name']})");
+                redirect(APP_URL . '/employees/view.php?id=' . $employeeId, 'Employee updated successfully!', 'success');
+            }
         }
     }
 }
@@ -276,6 +317,35 @@ include __DIR__ . '/../includes/header.php';
                             </select>
                         </div>
                     </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Employee Login -->
+        <div class="col-12">
+            <div class="card">
+                <div class="card-header">
+                    <h5 class="mb-0"><i class="bi bi-shield-lock me-2"></i>Employee Login</h5>
+                </div>
+                <div class="card-body">
+                    <?php if ($employeeLogin): ?>
+                    <div class="row g-3">
+                        <div class="col-md-6">
+                            <label for="account_username" class="form-label">Username</label>
+                            <input type="text" class="form-control <?= isset($errors['account_username']) ? 'is-invalid' : '' ?>" id="account_username" name="account_username" value="<?= e($formData['account_username']) ?>" minlength="3" maxlength="50" pattern="[A-Za-z0-9._-]+" required autocomplete="off">
+                            <?php if (isset($errors['account_username'])): ?><div class="invalid-feedback"><?= e($errors['account_username']) ?></div><?php endif; ?>
+                            <div class="form-text">This employee can also change their username from My Profile.</div>
+                        </div>
+                        <div class="col-md-6">
+                            <label for="account_password" class="form-label">Set New Password</label>
+                            <input type="password" class="form-control <?= isset($errors['account_password']) ? 'is-invalid' : '' ?>" id="account_password" name="account_password" minlength="12" autocomplete="new-password">
+                            <?php if (isset($errors['account_password'])): ?><div class="invalid-feedback"><?= e($errors['account_password']) ?></div><?php endif; ?>
+                            <div class="form-text">Leave blank to keep the current password. A new password requires the employee to change it at next sign-in.</div>
+                        </div>
+                    </div>
+                    <?php else: ?>
+                    <p class="text-muted mb-0">No employee login is linked to this record. Create employee accounts in <a href="<?= APP_URL ?>/settings/users.php">Settings → Users</a>.</p>
+                    <?php endif; ?>
                 </div>
             </div>
         </div>

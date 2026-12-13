@@ -10,9 +10,81 @@ require_once __DIR__ . '/../includes/auth.php';
 
 require_login();
 require_admin();
+ensure_employee_login_schema();
 
 $pageTitle = 'User Management';
 $pageScripts = ['settings-users'];
+
+if (is_post()) {
+    if (!verify_csrf()) redirect(APP_URL . '/settings/users.php', 'Invalid CSRF token', 'error');
+    $action = input('action');
+    if ($action === 'hide_employee_credentials') {
+        unset($_SESSION['employee_login_credentials']);
+        redirect(APP_URL . '/settings/users.php', 'Temporary credentials hidden', 'success');
+    }
+    if ($action !== 'create_employee_logins') redirect(APP_URL . '/settings/users.php', 'Invalid request', 'error');
+
+    $createdCredentials = [];
+    try {
+        db()->beginTransaction();
+        $employeesToProvision = db_select(
+            'SELECT id, employee_id, first_name, last_name, email, phone, address
+             FROM employees WHERE status = ? AND employee_user_id IS NULL ORDER BY first_name, last_name',
+            ['active']
+        );
+        foreach ($employeesToProvision as $employee) {
+            $baseUsername = strtolower((string) preg_replace('/[^A-Za-z0-9._-]/', '', $employee['employee_id']));
+            if ($baseUsername === '') $baseUsername = 'employee' . (int) $employee['id'];
+            $username = $baseUsername;
+            $suffix = 1;
+            while (db_select_one('SELECT id FROM users WHERE username = ?', [$username])) {
+                $username = $baseUsername . '-' . $suffix++;
+            }
+
+            $email = strtolower(trim($employee['email']));
+            if (db_select_one('SELECT id FROM users WHERE email = ?', [$email])) {
+                [$localPart, $domain] = array_pad(explode('@', $email, 2), 2, 'hrms.invalid');
+                $email = $localPart . '+employee' . (int) $employee['id'] . '@' . $domain;
+                if (strlen($email) > 100 || db_select_one('SELECT id FROM users WHERE email = ?', [$email])) {
+                    $email = 'employee' . (int) $employee['id'] . '@hrms.invalid';
+                }
+            }
+
+            $temporaryPassword = bin2hex(random_bytes(8)) . 'Aa1!';
+            $userId = db_insert('users', [
+                'username' => $username,
+                'email' => $email,
+                'first_name' => $employee['first_name'],
+                'last_name' => $employee['last_name'],
+                'phone' => $employee['phone'],
+                'address' => $employee['address'],
+                'password' => hash_password($temporaryPassword),
+                'role' => 'employee',
+                'status' => 'active',
+                'must_change_password' => 1,
+            ]);
+            db_update('employees', ['employee_user_id' => $userId], 'id = ?', [$employee['id']]);
+            $createdCredentials[] = [
+                'employee_id' => $employee['employee_id'],
+                'name' => $employee['first_name'] . ' ' . $employee['last_name'],
+                'username' => $username,
+                'password' => $temporaryPassword,
+            ];
+        }
+        db()->commit();
+        if ($createdCredentials) {
+            $_SESSION['employee_login_credentials'] = $createdCredentials;
+            log_activity('employee_accounts_created', 'Created ' . count($createdCredentials) . ' employee login accounts');
+            redirect(APP_URL . '/settings/users.php', count($createdCredentials) . ' employee login accounts created. Copy the temporary credentials below.', 'success');
+        }
+        redirect(APP_URL . '/settings/users.php', 'All active employees already have a login account.', 'info');
+    } catch (Throwable $error) {
+        if (db()->inTransaction()) db()->rollBack();
+        redirect(APP_URL . '/settings/users.php', 'Could not create employee accounts. Check for duplicate employee emails and try again.', 'error');
+    }
+}
+
+$employeeLoginCredentials = $_SESSION['employee_login_credentials'] ?? [];
 
 // Pagination
 $page = max(1, input_int('page', 1));
@@ -55,12 +127,46 @@ include __DIR__ . '/../includes/header.php';
 <div class="d-flex justify-content-between align-items-center mb-4">
     <div>
         <h1 class="h3 mb-1">User Management</h1>
-        <p class="text-muted mb-0">Manage system administrators and HR users</p>
+        <p class="text-muted mb-0">Manage administrators, HR, and employee sign-in accounts</p>
     </div>
     <button class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#addUserModal">
         <i class="bi bi-plus-circle me-2"></i> Add User
     </button>
 </div>
+
+<div class="card mb-4 border-primary-subtle">
+    <div class="card-body d-flex flex-wrap align-items-center justify-content-between gap-3">
+        <div>
+            <h2 class="h5 mb-1">Employee Leave Logins</h2>
+            <p class="text-muted mb-0">Create a separate employee account for every active employee who does not yet have one. Employees must change the temporary password at first sign-in.</p>
+        </div>
+        <form method="POST" action="<?= APP_URL ?>/settings/users.php" onsubmit="return confirm('Create login accounts for all active employees without an employee login? Temporary passwords will be shown once.');">
+            <?= csrf_field() ?>
+            <input type="hidden" name="action" value="create_employee_logins">
+            <button type="submit" class="btn btn-primary"><i class="bi bi-person-plus me-2"></i>Create Employee Logins</button>
+        </form>
+    </div>
+</div>
+
+<?php if ($employeeLoginCredentials): ?>
+<div class="alert alert-warning">
+    <div class="d-flex justify-content-between align-items-start gap-3">
+        <div><strong>Temporary passwords — share each one privately.</strong> They are shown only in this session. Employees must set a new password when they sign in.</div>
+        <form method="POST" action="<?= APP_URL ?>/settings/users.php" class="flex-shrink-0">
+            <?= csrf_field() ?><input type="hidden" name="action" value="hide_employee_credentials">
+            <button class="btn btn-sm btn-outline-dark" type="submit">Hide</button>
+        </form>
+    </div>
+    <div class="table-responsive mt-3">
+        <table class="table table-sm table-bordered bg-white mb-0">
+            <thead><tr><th>Employee</th><th>Employee ID</th><th>Username</th><th>Temporary Password</th></tr></thead>
+            <tbody><?php foreach ($employeeLoginCredentials as $credential): ?>
+                <tr><td><?= e($credential['name']) ?></td><td><?= e($credential['employee_id']) ?></td><td><code><?= e($credential['username']) ?></code></td><td><code><?= e($credential['password']) ?></code></td></tr>
+            <?php endforeach; ?></tbody>
+        </table>
+    </div>
+</div>
+<?php endif; ?>
 
 <!-- Filters -->
 <div class="search-filter-bar">
@@ -78,6 +184,7 @@ include __DIR__ . '/../includes/header.php';
                 <option value="">All Roles</option>
                 <option value="admin" <?= $roleFilter === 'admin' ? 'selected' : '' ?>>Admin</option>
                 <option value="hr" <?= $roleFilter === 'hr' ? 'selected' : '' ?>>HR</option>
+                <option value="employee" <?= $roleFilter === 'employee' ? 'selected' : '' ?>>Employee</option>
             </select>
         </div>
         <div class="col-md-6 d-flex gap-2">
@@ -240,6 +347,7 @@ include __DIR__ . '/../includes/header.php';
                         <select class="form-select" name="role" id="edit_role" required>
                             <option value="hr">HR</option>
                             <option value="admin">Admin</option>
+                            <option value="employee">Employee</option>
                         </select>
                     </div>
                     <div class="mb-3 form-check">

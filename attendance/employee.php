@@ -9,12 +9,22 @@ require_once __DIR__ . '/../includes/functions.php';
 require_once __DIR__ . '/../includes/auth.php';
 
 require_login();
-require_hr();
+$user = current_user();
+$isSelfService = $user && $user['role'] === 'employee';
+if ($isSelfService) {
+    $linkedEmployee = db_select_one('SELECT id FROM employees WHERE employee_user_id = ? AND status = "active"', [$user['id']]);
+    if (!$linkedEmployee) {
+        redirect(APP_URL . '/employee-dashboard.php', 'No active employee record is linked to your account.', 'error');
+    }
+    $employeeId = (int) $linkedEmployee['id'];
+} else {
+    require_hr();
+    $employeeId = input_int('id');
+}
 
 $pageTitle = 'Employee Attendance';
 $pageScripts = ['attendance-employee'];
 
-$employeeId = input_int('id');
 $month = input_int('month', date('m'));
 $year = input_int('year', date('Y'));
 
@@ -75,7 +85,7 @@ for ($day = 1; $day <= $daysInMonth; $day++) {
     $dayOfWeek = date('N', strtotime($date));
     $dayName = date('D', strtotime($date));
     
-    $isWeekend = $dayOfWeek >= 6;
+    $isWeekend = $dayOfWeek >= 6 && !attendance_is_marked_working_day($date);
     $nonWorkingLabel = attendance_non_working_label($date, $monthHolidayNames);
     // Only mark a scheduled weekday absent after it has actually passed.
     $isFuture = $date > date('Y-m-d');
@@ -151,12 +161,12 @@ include __DIR__ . '/../includes/header.php';
         <a href="<?= APP_URL ?>/attendance/employee.php?id=<?= $employeeId ?>&month=<?= $nextMonth ?>&year=<?= $nextYear ?>" class="btn btn-outline-secondary">
             <i class="bi bi-chevron-right"></i>
         </a>
-        <a href="<?= APP_URL ?>/attendance/export.php?type=employee&id=<?= $employeeId ?>&month=<?= $month ?>&year=<?= $year ?>" class="btn btn-outline-success">
+        <?php if (!$isSelfService): ?><a href="<?= APP_URL ?>/attendance/export.php?type=employee&id=<?= $employeeId ?>&month=<?= $month ?>&year=<?= $year ?>" class="btn btn-outline-success">
             <i class="bi bi-download me-1"></i> Export
-        </a>
-        <a href="<?= APP_URL ?>/employees/view.php?id=<?= $employeeId ?>" class="btn btn-outline-secondary">
+        </a><?php endif; ?>
+        <?php if (!$isSelfService): ?><a href="<?= APP_URL ?>/employees/view.php?id=<?= $employeeId ?>" class="btn btn-outline-secondary">
             <i class="bi bi-person"></i> Profile
-        </a>
+        </a><?php endif; ?>
     </div>
 </div>
 

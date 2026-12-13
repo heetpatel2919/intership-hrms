@@ -11,6 +11,7 @@ if (!defined('HRMS_INIT')) {
 
 $pageTitle = $pageTitle ?? 'HRMS';
 $user = current_user();
+$isEmployeePortal = $user && $user['role'] === 'employee';
 $userDisplayName = $user ? trim(($user['first_name'] ?? '') . ' ' . ($user['last_name'] ?? '')) : '';
 if ($user && $userDisplayName === '') $userDisplayName = $user['username'] ?? 'User';
 $userInitials = $user ? strtoupper(mb_substr($user['first_name'] ?? '', 0, 1) . mb_substr($user['last_name'] ?? '', 0, 1)) : '';
@@ -67,7 +68,7 @@ $activeTheme = $themePalette[$themeKey] ?? $themePalette['primary'];
         <!-- Sidebar -->
         <aside class="sidebar" id="sidebar">
             <div class="sidebar-header">
-                <a href="<?= APP_URL ?>/dashboard.php" class="sidebar-brand">
+                <a href="<?= APP_URL ?><?= $isEmployeePortal ? '/employee-dashboard.php' : '/dashboard.php' ?>" class="sidebar-brand">
                     <i class="bi bi-building me-2"></i>
                     <span class="brand-text">HRMS</span>
                 </a>
@@ -78,6 +79,29 @@ $activeTheme = $themePalette[$themeKey] ?? $themePalette['primary'];
             
             <nav class="sidebar-nav">
                 <ul class="nav flex-column">
+                    <?php if ($isEmployeePortal): ?>
+                    <li class="nav-item">
+                        <a class="nav-link <?= is_active('/employee-dashboard.php') ? 'active' : '' ?>" href="<?= APP_URL ?>/employee-dashboard.php">
+                            <i class="bi bi-speedometer2"></i><span>My Dashboard</span>
+                        </a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link <?= is_active('/attendance/') ? 'active' : '' ?>" href="<?= APP_URL ?>/attendance/employee.php">
+                            <i class="bi bi-clock"></i><span>My Attendance</span>
+                        </a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link <?= is_active('/payroll/') ? 'active' : '' ?>" href="<?= APP_URL ?>/payroll/my.php">
+                            <i class="bi bi-currency-rupee"></i><span>My Payroll</span>
+                        </a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link <?= is_active('/leaves/') ? 'active' : '' ?>" href="<?= APP_URL ?>/leaves/applications.php">
+                            <i class="bi bi-calendar-check"></i>
+                            <span>My Leave Requests</span>
+                        </a>
+                    </li>
+                    <?php else: ?>
                     <!-- Dashboard -->
                     <li class="nav-item">
                         <a class="nav-link <?= is_active('/dashboard.php') ? 'active' : '' ?>" href="<?= APP_URL ?>/dashboard.php">
@@ -141,6 +165,7 @@ $activeTheme = $themePalette[$themeKey] ?? $themePalette['primary'];
                             <span>Reports</span>
                         </a>
                     </li>
+                    <?php endif; ?>
                     
                     <!-- Settings (Admin only) -->
                     <?php if (is_admin()): ?>

@@ -294,15 +294,41 @@ function is_logged_in(): bool
     return !empty($_SESSION['user_id']);
 }
 
+/** Add employee self-service account fields to existing installations. */
+function ensure_employee_login_schema(): void
+{
+    static $ready = false;
+    if ($ready) return;
+
+    $userColumns = db_select('SHOW COLUMNS FROM users');
+    $userColumnNames = array_column($userColumns, 'Field');
+    $roleColumn = null;
+    foreach ($userColumns as $column) {
+        if ($column['Field'] === 'role') $roleColumn = $column;
+    }
+    if ($roleColumn && !str_contains((string) $roleColumn['Type'], 'employee')) {
+        db()->exec("ALTER TABLE users MODIFY role ENUM('admin', 'hr', 'employee') NOT NULL DEFAULT 'hr'");
+    }
+    if (!in_array('must_change_password', $userColumnNames, true)) {
+        db()->exec('ALTER TABLE users ADD COLUMN must_change_password TINYINT(1) NOT NULL DEFAULT 0 AFTER status');
+    }
+
+    $employeeColumns = db_select('SHOW COLUMNS FROM employees');
+    if (!in_array('employee_user_id', array_column($employeeColumns, 'Field'), true)) {
+        db()->exec('ALTER TABLE employees ADD COLUMN employee_user_id INT NULL UNIQUE AFTER user_id, ADD CONSTRAINT fk_employee_login_user FOREIGN KEY (employee_user_id) REFERENCES users(id) ON DELETE SET NULL ON UPDATE CASCADE');
+    }
+    $ready = true;
+}
+
 /**
  * Get current user
  */
 function current_user(): ?array
 {
     if (!is_logged_in()) return null;
-    
+    ensure_employee_login_schema();
     return db_select_one(
-        'SELECT id, username, email, first_name, last_name, role, status FROM users WHERE id = ?',
+        'SELECT id, username, email, first_name, last_name, role, status, must_change_password FROM users WHERE id = ?',
         [$_SESSION['user_id']]
     );
 }
@@ -332,6 +358,11 @@ function is_hr(): bool
     return has_role('hr');
 }
 
+function is_employee(): bool
+{
+    return has_role('employee');
+}
+
 /**
  * Require login
  */
@@ -356,6 +387,11 @@ function require_login(): void
         exit('The HRMS is temporarily unavailable for maintenance.');
     }
 
+    $currentPage = basename((string) ($_SERVER['SCRIPT_NAME'] ?? ''));
+    if (!empty($user['must_change_password']) && !in_array($currentPage, ['change-password.php', 'logout.php'], true)) {
+        redirect(APP_URL . '/settings/change-password.php', 'Change your temporary password to continue.', 'warning');
+    }
+
     if (!headers_sent()) {
         header('Cache-Control: no-store, private, max-age=0');
         header('Pragma: no-cache');
@@ -371,7 +407,7 @@ function require_admin(): void
 {
     require_login();
     if (!is_admin()) {
-        redirect(APP_URL . '/dashboard.php', 'Access denied. Admin only.', 'error');
+        redirect(is_employee() ? APP_URL . '/employee-dashboard.php' : APP_URL . '/dashboard.php', 'Access denied. Admin only.', 'error');
     }
 }
 
@@ -382,7 +418,7 @@ function require_hr(): void
 {
     require_login();
     if (!is_hr() && !is_admin()) {
-        redirect(APP_URL . '/dashboard.php', 'Access denied. HR or Admin only.', 'error');
+        redirect(is_employee() ? APP_URL . '/employee-dashboard.php' : APP_URL . '/dashboard.php', 'Access denied. HR or Admin only.', 'error');
     }
 }
 
@@ -680,7 +716,7 @@ function get_working_days(int $month, int $year): int
     for ($day = 1; $day <= $daysInMonth; $day++) {
         $dayOfWeek = date('N', strtotime("{$year}-{$month}-{$day}"));
         $date = sprintf('%04d-%02d-%02d', $year, $month, $day);
-        if ($dayOfWeek < 6 && !isset($holidays[$date])) { // Mon-Fri excluding holidays
+        if (attendance_is_scheduled_working_day($date, $holidays)) {
             $workingDays++;
         }
     }
@@ -694,6 +730,70 @@ function get_working_days(int $month, int $year): int
 function is_weekend(string $date): bool
 {
     return date('N', strtotime($date)) >= 6;
+}
+
+/** Persist dates that HR has explicitly scheduled as working days. */
+function ensure_attendance_working_day_overrides_table(): void
+{
+    static $ready = false;
+    if ($ready) return;
+    db()->exec('CREATE TABLE IF NOT EXISTS attendance_working_day_overrides (
+        work_date DATE PRIMARY KEY,
+        created_by INT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci');
+    db()->exec('DELETE FROM attendance_working_day_overrides WHERE DAYOFWEEK(work_date) = 1');
+    $ready = true;
+}
+
+function attendance_is_national_holiday(string $date): bool
+{
+    static $cache = [];
+    if (array_key_exists($date, $cache)) return $cache[$date];
+    $monthDay = date('m-d', strtotime($date));
+    if (in_array($monthDay, ['01-26', '08-15', '10-02'], true)) return $cache[$date] = true;
+
+    ensure_holiday_employee_scope_column();
+    $cache[$date] = (bool) db_select_one(
+        'SELECT id FROM holidays
+         WHERE holiday_type = ? AND (holiday_date = ? OR (is_recurring = 1 AND MONTH(holiday_date) = MONTH(?) AND DAY(holiday_date) = DAY(?)))
+         LIMIT 1',
+        ['national', $date, $date, $date]
+    );
+    return $cache[$date];
+}
+
+function attendance_is_marked_working_day(string $date): bool
+{
+    static $cache = [];
+    if (array_key_exists($date, $cache)) return $cache[$date];
+    ensure_attendance_working_day_overrides_table();
+    return $cache[$date] = (bool) db_select_one('SELECT work_date FROM attendance_working_day_overrides WHERE work_date = ?', [$date]);
+}
+
+function attendance_set_working_day(string $date, ?int $userId = null): void
+{
+    if (date('N', strtotime($date)) === '7' || attendance_is_national_holiday($date)) {
+        throw new InvalidArgumentException('Sundays and national holidays cannot be made working days');
+    }
+    ensure_attendance_working_day_overrides_table();
+    db()->prepare('INSERT INTO attendance_working_day_overrides (work_date, created_by) VALUES (?, ?) ON DUPLICATE KEY UPDATE created_by = VALUES(created_by)')
+        ->execute([$date, $userId]);
+}
+
+function attendance_remove_working_day_override(string $date): void
+{
+    ensure_attendance_working_day_overrides_table();
+    db()->prepare('DELETE FROM attendance_working_day_overrides WHERE work_date = ?')->execute([$date]);
+}
+
+/** A scheduled working day includes explicit HR overrides and excludes national/company holidays. */
+function attendance_is_scheduled_working_day(string $date, array $holidayNames = []): bool
+{
+    if (attendance_is_national_holiday($date)) return false;
+    if (date('N', strtotime($date)) === '7') return false;
+    if (attendance_is_marked_working_day($date)) return true;
+    return !is_weekend($date) && !isset($holidayNames[$date]);
 }
 
 /** Ensure holidays can optionally apply to one employee instead of the whole organization. */
@@ -754,13 +854,21 @@ function holiday_names_between(string $startDate, string $endDate, ?int $employe
             if ($date >= $startDate && $date <= $endDate) $names[$date][] = $name;
         }
     }
-    foreach ($names as $date => $dayNames) $names[$date] = implode(', ', array_unique($dayNames));
+    foreach ($names as $date => $dayNames) {
+        $names[$date] = implode(', ', array_unique($dayNames));
+        if (attendance_is_marked_working_day($date) && !attendance_is_national_holiday($date)) unset($names[$date]);
+    }
     return $names;
 }
 
 /** A configured holiday overrides the weekend label; otherwise show the weekday name. */
 function attendance_non_working_label(string $date, array $holidayNames = []): ?string
 {
+    if (attendance_is_national_holiday($date)) return (string) ($holidayNames[$date] ?? 'National Holiday');
+    if (date('N', strtotime($date)) === '7') {
+        return (string) ($holidayNames[$date] ?? date('l', strtotime($date)));
+    }
+    if (attendance_is_marked_working_day($date)) return null;
     if (isset($holidayNames[$date])) return (string) $holidayNames[$date];
     return is_weekend($date) ? date('l', strtotime($date)) : null;
 }
@@ -804,7 +912,7 @@ function attendance_work_period_for_month(int $month, int $year, ?int $employeeI
     for ($date = new DateTimeImmutable($monthStart), $lastDate = new DateTimeImmutable($periodEnd);
         $date <= $lastDate;
         $date = $date->modify('+1 day')) {
-        if ((int) $date->format('N') < 6 && !isset($holidays[$date->format('Y-m-d')])) {
+        if (attendance_is_scheduled_working_day($date->format('Y-m-d'), $holidays)) {
             $workingDays++;
         }
     }
@@ -876,7 +984,7 @@ function payroll_attendance_deduction(int $employeeId, int $month, int $year, fl
         $start = max($monthStart, $leave['start_date']);
         $end = min($periodEnd, $leave['end_date']);
         for ($date = new DateTimeImmutable($start), $last = new DateTimeImmutable($end); $date <= $last; $date = $date->modify('+1 day')) {
-            if ((int) $date->format('N') < 6 && !isset($holidayNames[$date->format('Y-m-d')])) {
+            if (attendance_is_scheduled_working_day($date->format('Y-m-d'), $holidayNames)) {
                 $approvedLeaveDates[$date->format('Y-m-d')] = true;
             }
         }
@@ -886,7 +994,7 @@ function payroll_attendance_deduction(int $employeeId, int $month, int $year, fl
     $halfDays = 0.0;
     for ($date = new DateTimeImmutable($monthStart), $last = new DateTimeImmutable($periodEnd); $date <= $last; $date = $date->modify('+1 day')) {
         $dateKey = $date->format('Y-m-d');
-        if ((int) $date->format('N') >= 6 || isset($holidayNames[$dateKey]) || ($dateOfJoining && $dateKey < $dateOfJoining) || isset($approvedLeaveDates[$dateKey])) {
+        if (!attendance_is_scheduled_working_day($dateKey, $holidayNames) || ($dateOfJoining && $dateKey < $dateOfJoining) || isset($approvedLeaveDates[$dateKey])) {
             continue;
         }
         $scheduledDays++;
@@ -900,7 +1008,7 @@ function payroll_attendance_deduction(int $employeeId, int $month, int $year, fl
 
     $daysInMonth = 0;
     for ($date = new DateTimeImmutable($monthStart), $last = new DateTimeImmutable($monthEnd); $date <= $last; $date = $date->modify('+1 day')) {
-        if ((int) $date->format('N') < 6 && !isset($holidayNames[$date->format('Y-m-d')])) {
+        if (attendance_is_scheduled_working_day($date->format('Y-m-d'), $holidayNames)) {
             $daysInMonth++;
         }
     }
@@ -946,7 +1054,7 @@ function approved_leave_days_for_month(int $month, int $year, ?string $throughDa
         $date = new DateTimeImmutable($startDate);
         $lastDate = new DateTimeImmutable($endDate);
         while ($date <= $lastDate) {
-            if ((int) $date->format('N') < 6 && !isset($employeeHolidayNames[$date->format('Y-m-d')])) {
+            if (attendance_is_scheduled_working_day($date->format('Y-m-d'), $employeeHolidayNames)) {
                 $isHalfDay = $startDate === $endDate && (float) $application['total_days'] < 1.0;
                 $days += $isHalfDay ? (float) $application['total_days'] : 1.0;
             }
@@ -1225,7 +1333,10 @@ function get_attendance_status_for_times(?string $checkIn, ?string $checkOut, ?s
 
     if ($checkOut) {
         $halfDayLimit = (float) get_app_setting('attendance_half_day_threshold', '4');
-        if (calculate_hours_worked($checkIn, $checkOut) <= $halfDayLimit) {
+        $workedHours = calculate_hours_worked($checkIn, $checkOut);
+        // A zero-duration punch (for example, equal check-in and check-out)
+        // is not a half day. Classify it by check-in time until corrected.
+        if ($workedHours > 0 && $workedHours <= $halfDayLimit) {
             return 'half_day';
         }
     }
@@ -1336,6 +1447,7 @@ function role_badge(string $role): string
     $classes = [
         'admin' => 'bg-danger',
         'hr' => 'bg-primary',
+        'employee' => 'bg-info text-dark',
     ];
     
     $class = $classes[$role] ?? 'bg-secondary';

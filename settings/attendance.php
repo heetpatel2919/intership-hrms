@@ -122,7 +122,7 @@ include __DIR__ . '/../includes/header.php';
                     <div class="mb-3">
                         <label class="form-label">Late Threshold</label>
                         <input type="time" class="form-control" name="late_threshold" value="<?= e($attendanceSettings['attendance_late_threshold']) ?>">
-                        <div class="form-text">Check-ins by this time are on time; later check-ins are marked Late.</div>
+                        <div class="form-text">Check-ins through this time are on time. Late minutes start after it (for example, 9:35 AM is 5 minutes late).</div>
                     </div>
                     <div class="mb-3">
                         <label class="form-label">Half Day Threshold (hours)</label>

@@ -40,7 +40,8 @@ if (!defined('HRMS_INIT')) {
     <!-- Page-specific scripts -->
     <?php if (isset($pageScripts)): ?>
         <?php foreach ($pageScripts as $script): ?>
-            <script src="<?= APP_URL ?>/assets/js/<?= e($script) ?>.js"></script>
+            <?php $scriptPath = __DIR__ . '/../assets/js/' . $script . '.js'; ?>
+            <script src="<?= APP_URL ?>/assets/js/<?= e($script) ?>.js?v=<?= file_exists($scriptPath) ? filemtime($scriptPath) : time() ?>"></script>
         <?php endforeach; ?>
     <?php endif; ?>
 </body>

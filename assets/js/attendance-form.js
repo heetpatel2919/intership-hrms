@@ -10,9 +10,12 @@ document.addEventListener('DOMContentLoaded', function() {
     
     // Auto-calculate hours, late minutes, and status
     function calculateValues() {
-        const checkIn = document.getElementById('check_in').value;
+        const checkInInput = document.getElementById('check_in');
+        const checkIn = checkInInput.value;
         const checkOut = document.getElementById('check_out').value;
         const statusSelect = document.getElementById('status');
+        const thresholdParts = (checkInInput.dataset.lateThreshold || '09:30').split(':').map(Number);
+        const halfDayHours = Number(checkInInput.dataset.halfDayHours || 4);
         
         const hoursEl = document.getElementById('hoursWorked');
         const lateEl = document.getElementById('lateMinutes');
@@ -27,11 +30,11 @@ document.addEventListener('DOMContentLoaded', function() {
         
         const inTime = new Date(checkIn);
         const lateThreshold = new Date(inTime);
-        lateThreshold.setHours(9, 15, 0, 0); // 09:15:00
+        lateThreshold.setHours(thresholdParts[0], thresholdParts[1], 0, 0);
         
         let lateMinutes = 0;
         if (inTime > lateThreshold) {
-            lateMinutes = Math.round((inTime - lateThreshold) / 60000);
+            lateMinutes = Math.floor((inTime - lateThreshold) / 60000);
         }
         lateEl.textContent = lateMinutes > 0 ? lateMinutes + ' min' : 'On time';
         
@@ -43,7 +46,7 @@ document.addEventListener('DOMContentLoaded', function() {
             // Determine status
             let status = 'present';
             if (lateMinutes > 0) status = 'late';
-            if (hours < 4) status = 'half_day';
+            if (Number(hours) > 0 && Number(hours) <= halfDayHours) status = 'half_day';
             
             statusEl.innerHTML = '<span class="badge ' + 
                 (status === 'present' ? 'bg-success' : (status === 'late' ? 'bg-warning text-dark' : 'bg-info')) + 
@@ -63,7 +66,7 @@ document.addEventListener('DOMContentLoaded', function() {
             if (checkOut) {
                 const outTime = new Date(checkOut);
                 const hours = ((outTime - inTime) / 3600000);
-                if (hours < 4) status = 'half_day';
+                if (hours > 0 && hours <= halfDayHours) status = 'half_day';
             }
             statusSelect.value = status;
         }

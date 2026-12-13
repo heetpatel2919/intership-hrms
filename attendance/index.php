@@ -275,10 +275,10 @@ include __DIR__ . '/../includes/header.php';
     </div>
 </div>
 
-<!-- Today's Attendance Records -->
+<!-- Recent Attendance Records -->
 <div class="card">
     <div class="card-header d-flex justify-content-between align-items-center">
-        <h5 class="mb-0"><i class="bi bi-list-check me-2"></i>Today's Attendance Records</h5>
+        <h5 class="mb-0"><i class="bi bi-list-check me-2"></i>Recent Attendance Records (Last 7 Days)</h5>
         <div class="btn-group btn-group-sm">
             <a href="<?= APP_URL ?>/attendance/daily.php?date=<?= $today ?>" class="btn btn-outline-primary">Full List</a>
             <a href="<?= APP_URL ?>/attendance/export.php?type=daily&date=<?= $today ?>" class="btn btn-outline-secondary">
@@ -290,8 +290,8 @@ include __DIR__ . '/../includes/header.php';
         <?php if (empty($recentAttendance)): ?>
             <div class="empty-state">
                 <i class="bi bi-calendar-x"></i>
-                <h5>No Attendance Records Today</h5>
-                <p>Records will appear as employees check in</p>
+                <h5>No Recent Attendance Records</h5>
+                <p>Records from the last 7 days will appear here</p>
             </div>
         <?php else: ?>
             <div class="table-responsive">
@@ -299,6 +299,7 @@ include __DIR__ . '/../includes/header.php';
                     <thead class="table-light">
                         <tr>
                             <th>Employee</th>
+                            <th>Date</th>
                             <th>Department</th>
                             <th>Check In</th>
                             <th>Check Out</th>
@@ -309,6 +310,11 @@ include __DIR__ . '/../includes/header.php';
                     </thead>
                     <tbody>
                         <?php foreach ($recentAttendance as $att): ?>
+                        <?php
+                            $displayStatus = get_attendance_status_for_times($att['check_in'], $att['check_out'], $att['status']);
+                            $rowHolidayNames = holiday_names_between($att['attendance_date'], $att['attendance_date'], (int) $att['employee_id']);
+                            $nonWorkingLabel = attendance_non_working_label($att['attendance_date'], $rowHolidayNames);
+                        ?>
                         <tr>
                             <td>
                                 <div class="d-flex align-items-center gap-2">
@@ -321,6 +327,7 @@ include __DIR__ . '/../includes/header.php';
                                     </div>
                                 </div>
                             </td>
+                            <td class="text-nowrap"><?= e(format_date($att['attendance_date'], 'd M Y')) ?></td>
                             <td><?= e($att['department_name'] ?? '-') ?></td>
                             <td><?= $att['check_in'] ? format_time($att['check_in']) : '<span class="text-muted">--:--</span>' ?></td>
                             <td><?= $att['check_out'] ? format_time($att['check_out']) : '<span class="text-muted">--:--</span>' ?></td>
@@ -331,7 +338,13 @@ include __DIR__ . '/../includes/header.php';
                                     <span class="text-muted">--</span>
                                 <?php endif; ?>
                             </td>
-                            <td><?= status_badge($att['status']) ?></td>
+                            <td>
+                                <?php if ($nonWorkingLabel !== null): ?>
+                                    <span class="badge bg-secondary"><?= e($nonWorkingLabel) ?></span>
+                                <?php else: ?>
+                                    <?= status_badge($displayStatus) ?>
+                                <?php endif; ?>
+                            </td>
                             <td class="text-end">
                                 <a href="<?= APP_URL ?>/attendance/view.php?id=<?= $att['id'] ?>" class="btn btn-sm btn-outline-secondary">
                                     <i class="bi bi-eye"></i>

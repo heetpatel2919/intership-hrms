@@ -89,11 +89,7 @@ foreach ($allEmployees as $emp) {
         $date = sprintf('%04d-%02d-%02d', $year, $month, $day);
         $dayOfWeek = date('N', strtotime($date));
         
-        // Skip weekends
-        if ($dayOfWeek >= 6) continue;
-
-        // Public, company and manually entered holidays are not scheduled workdays.
-        if (isset($employeeAttendancePeriod['holidays'][$date])) continue;
+        if (!attendance_is_scheduled_working_day($date, $employeeAttendancePeriod['holidays'])) continue;
 
         // Match the monthly reports: future weekdays are not part of this period yet.
         if ($date > $employeeAttendancePeriod['end_date']) continue;

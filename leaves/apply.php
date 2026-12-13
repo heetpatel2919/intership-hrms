@@ -9,18 +9,21 @@ require_once __DIR__ . '/../includes/functions.php';
 require_once __DIR__ . '/../includes/auth.php';
 
 require_login();
-require_hr();
+$user = current_user();
+if (!$user || !in_array($user['role'], ['admin', 'hr', 'employee'], true)) {
+    redirect(APP_URL . '/dashboard.php', 'Access denied.', 'error');
+}
 
 $pageTitle = 'Apply for Leave';
 $pageScripts = ['leaves-apply'];
 $leaveYear = leave_year_for_date(date('Y-m-d'));
 
-$user = current_user();
+$employeeLink = $user['role'] === 'employee' ? 'employee_user_id' : 'user_id';
 $employee = db_select_one('SELECT e.*, lb.allocated_days, lb.used_days, lb.carried_forward, lt.name as leave_type_name
     FROM employees e
     LEFT JOIN leave_balances lb ON e.id = lb.employee_id AND lb.year = ?
     LEFT JOIN leave_types lt ON lb.leave_type_id = lt.id
-    WHERE e.user_id = ?', [$leaveYear, $user['id']]);
+    WHERE e.' . $employeeLink . ' = ?', [$leaveYear, $user['id']]);
 
 if (!$employee) {
     redirect(APP_URL . '/leaves/applications.php', 'Employee record not found', 'error');

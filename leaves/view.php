@@ -9,7 +9,6 @@ require_once __DIR__ . '/../includes/functions.php';
 require_once __DIR__ . '/../includes/auth.php';
 
 require_login();
-require_hr();
 
 $pageTitle = 'Leave Application Details';
 
@@ -19,7 +18,7 @@ if (!$applicationId) {
 }
 
 $application = db_select_one(
-    'SELECT la.*, e.employee_id AS employee_code, e.first_name, e.last_name, e.email, e.phone, e.department_id, e.designation_id, d.name as department_name, dg.name as designation_name, lt.name as leave_type_name, u.username as approved_by_name
+    'SELECT la.*, e.employee_user_id, e.employee_id AS employee_code, e.first_name, e.last_name, e.email, e.phone, e.department_id, e.designation_id, d.name as department_name, dg.name as designation_name, lt.name as leave_type_name, u.username as approved_by_name
      FROM leave_applications la
      JOIN employees e ON la.employee_id = e.id
      LEFT JOIN departments d ON e.department_id = d.id
@@ -35,6 +34,9 @@ if (!$application) {
 }
 
 $user = current_user();
+if ($user['role'] === 'employee' && (int) $application['employee_user_id'] !== (int) $user['id']) {
+    redirect(APP_URL . '/leaves/applications.php', 'You can only view your own leave requests.', 'error');
+}
 $isAdminOrHR = is_admin() || is_hr();
 $canApprove = $isAdminOrHR && $application['status'] === 'pending';
 

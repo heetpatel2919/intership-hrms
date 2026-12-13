@@ -63,21 +63,27 @@ $recentActivities = db_select(
 
 // Attendance trend (last 7 days)
 $attendanceTrend = [];
+$halfDayThreshold = (float) get_app_setting('attendance_half_day_threshold', '4');
 for ($i = 6; $i >= 0; $i--) {
     $date = date('Y-m-d', strtotime("-{$i} days"));
-    $dayData = db_select_one(
+    $dayIsWorking = attendance_is_scheduled_working_day($date, holiday_names_between($date, $date));
+    $dayData = $dayIsWorking ? db_select_one(
         'SELECT 
-            COUNT(*) as total,
-            SUM(CASE WHEN status IN ("present", "late", "half_day") THEN 1 ELSE 0 END) as present
+            SUM(CASE
+                WHEN status IN ("present", "late") THEN 1
+                WHEN status = "half_day" AND check_in IS NOT NULL AND check_out > check_in
+                     AND TIMESTAMPDIFF(SECOND, check_in, check_out) / 3600 <= ? THEN 0.5
+                WHEN status = "half_day" AND check_in IS NOT NULL THEN 1
+                ELSE 0 END) as present
          FROM attendance 
          WHERE attendance_date = ?',
-        [$date]
-    );
+        [$halfDayThreshold, $date]
+    ) : null;
     $attendanceTrend[] = [
         'date' => $date,
-        'label' => date('D', strtotime($date)),
-        'present' => (int) ($dayData['present'] ?? 0),
-        'total' => (int) ($dayData['total'] ?? 0),
+        'label' => date('d M', strtotime($date)) . ' ' . date('D', strtotime($date)),
+        'present' => $dayIsWorking ? round((float) ($dayData['present'] ?? 0), 1) : 0,
+        'total' => $dayIsWorking ? $totalEmployees : 0,
     ];
 }
 
@@ -407,7 +413,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 labels: labels,
                 datasets: [
                     {
-                        label: 'Present',
+                        label: 'Present (full-day equivalent)',
                         data: presentData,
                         backgroundColor: 'rgba(22, 163, 74, 0.8)',
                         borderColor: 'rgba(22, 163, 74, 1)',
@@ -415,7 +421,7 @@ document.addEventListener('DOMContentLoaded', function() {
                         borderRadius: 6
                     },
                     {
-                        label: 'Total Employees',
+                        label: 'Active Employees',
                         data: totalData,
                         backgroundColor: 'rgba(99, 102, 241, 0.1)',
                         borderColor: 'rgba(99, 102, 241, 1)',

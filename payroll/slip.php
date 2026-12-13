@@ -9,7 +9,9 @@ require_once __DIR__ . '/../includes/functions.php';
 require_once __DIR__ . '/../includes/auth.php';
 
 require_login();
-require_hr();
+$user = current_user();
+$isEmployeePortal = $user && $user['role'] === 'employee';
+if (!$isEmployeePortal) require_hr();
 ensure_payroll_increment_column();
 
 $payrollId = input_int('id');
@@ -20,7 +22,7 @@ if (!$payrollId) {
 }
 
 $payroll = db_select_one(
-    'SELECT p.*, e.employee_id, e.first_name, e.last_name, e.email, e.phone, e.address, e.date_of_joining, e.date_of_birth, e.gender, d.name as department_name, dg.name as designation_name
+    'SELECT p.*, e.employee_user_id, e.employee_id, e.first_name, e.last_name, e.email, e.phone, e.address, e.date_of_joining, e.date_of_birth, e.gender, d.name as department_name, dg.name as designation_name
      FROM payroll p
      JOIN employees e ON p.employee_id = e.id
      LEFT JOIN departments d ON e.department_id = d.id
@@ -31,6 +33,10 @@ $payroll = db_select_one(
 
 if (!$payroll) {
     die('Payroll record not found');
+}
+if ($isEmployeePortal && (int) $payroll['employee_user_id'] !== (int) $user['id']) {
+    http_response_code(404);
+    exit('Payroll record not found');
 }
 
 $deductions = $payroll['pf_deduction'] + $payroll['tax_deduction'] + $payroll['other_deduction'] + ($payroll['attendance_deduction'] ?? 0);
@@ -269,7 +275,7 @@ if ($isPrint) {
         <a href="<?= APP_URL ?>/payroll/slip.php?id=<?= $payrollId ?>&print=1" class="btn btn-primary" target="_blank">
             <i class="bi bi-printer me-2"></i> Print
         </a>
-        <a href="<?= APP_URL ?>/payroll/view.php?id=<?= $payrollId ?>" class="btn btn-outline-secondary">
+        <a href="<?= APP_URL ?><?= $isEmployeePortal ? '/payroll/my.php' : '/payroll/view.php?id=' . $payrollId ?>" class="btn btn-outline-secondary">
             <i class="bi bi-arrow-left me-2"></i> Back
         </a>
     </div>

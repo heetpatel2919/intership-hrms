@@ -26,9 +26,10 @@ require_login();
 
 $user = current_user();
 $requestedEmployeeId = input_int('employee_id');
+$selfEmployeeLink = $user['role'] === 'employee' ? 'employee_user_id' : 'user_id';
 $employee = ((is_admin() || is_hr()) && $requestedEmployeeId > 0)
     ? db_select_one('SELECT id FROM employees WHERE id = ? AND status = "active"', [$requestedEmployeeId])
-    : db_select_one('SELECT id FROM employees WHERE user_id = ? AND status = "active"', [$user['id']]);
+    : db_select_one('SELECT id FROM employees WHERE ' . $selfEmployeeLink . ' = ? AND status = "active"', [$user['id']]);
 
 if (!$employee) {
     echo json_encode(['success' => false, 'message' => $requestedEmployeeId > 0
@@ -45,7 +46,7 @@ if ($nonWorkingLabel !== null) {
     echo json_encode(['success' => false, 'message' => $nonWorkingLabel . ' is a non-working day. Check-in is unavailable.']);
     exit;
 }
-$checkInOpensAt = substr(get_app_setting('attendance_late_threshold', substr(LATE_THRESHOLD, 0, 5)), 0, 5);
+$checkInOpensAt = substr(get_app_setting('attendance_work_start', substr(WORKING_HOURS_START, 0, 5)), 0, 5);
 if (date('H:i:s') < $checkInOpensAt . ':00') {
     echo json_encode([
         'success' => false,

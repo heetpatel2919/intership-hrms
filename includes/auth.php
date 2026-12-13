@@ -14,12 +14,13 @@ if (!defined('HRMS_INIT')) {
  */
 function login_user(string $username, string $password): array
 {
+    ensure_employee_login_schema();
     if (login_is_rate_limited($username)) {
         return ['success' => false, 'message' => 'Invalid credentials'];
     }
 
     $user = db_select_one(
-        'SELECT id, username, email, password, role, status FROM users WHERE (username = ? OR email = ?) AND status = "active"',
+        'SELECT id, username, email, password, role, status, must_change_password FROM users WHERE (username = ? OR email = ?) AND status = "active"',
         [$username, $username]
     );
     
@@ -31,6 +32,11 @@ function login_user(string $username, string $password): array
     }
     
     if (!verify_password($password, $user['password'])) {
+        record_login_failure($username);
+        return ['success' => false, 'message' => 'Invalid credentials'];
+    }
+
+    if ($user['role'] === 'employee' && !db_select_one('SELECT id FROM employees WHERE employee_user_id = ? AND status = "active"', [$user['id']])) {
         record_login_failure($username);
         return ['success' => false, 'message' => 'Invalid credentials'];
     }
@@ -62,6 +68,21 @@ function login_rate_limit_key(string $username): string
 function login_account_rate_limit_key(string $username): string
 {
     return hash('sha256', "account\0" . strtolower(trim($username)));
+}
+
+/** Clear stale failed-login throttles after an administrator changes an account's credentials. */
+function clear_login_failures(string ...$usernames): void
+{
+    $keys = [];
+    foreach ($usernames as $username) {
+        if (trim($username) === '') continue;
+        $keys[] = login_rate_limit_key($username);
+        $keys[] = login_account_rate_limit_key($username);
+    }
+    $keys = array_values(array_unique($keys));
+    if (!$keys) return;
+    $placeholders = implode(', ', array_fill(0, count($keys), '?'));
+    db_delete('activity_logs', "action = ? AND description IN ({$placeholders})", array_merge(['login_failed'], $keys));
 }
 
 function login_is_rate_limited(string $username): bool
@@ -180,7 +201,7 @@ function change_password(int $userId, string $currentPassword, string $newPasswo
     }
     
     $hashed = hash_password($newPassword);
-    db_update('users', ['password' => $hashed], 'id = ?', [$userId]);
+    db_update('users', ['password' => $hashed, 'must_change_password' => 0], 'id = ?', [$userId]);
     
     log_activity('password_change', 'User changed password');
     

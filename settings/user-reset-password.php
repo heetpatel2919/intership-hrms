@@ -33,7 +33,7 @@ if (!$user) {
 $tempPassword = substr(bin2hex(random_bytes(8)), 0, 10);
 $hashedPassword = hash_password($tempPassword);
 
-db_update('users', ['password' => $hashedPassword], 'id = ?', [$userId]);
+db_update('users', ['password' => $hashedPassword, 'must_change_password' => 1], 'id = ?', [$userId]);
 
 log_activity('user_password_reset', "Reset password for user: {$user['username']}");
 

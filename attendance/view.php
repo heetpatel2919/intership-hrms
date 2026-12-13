@@ -12,7 +12,6 @@ require_login();
 require_hr();
 
 $pageTitle = 'Attendance Record';
-$pageScripts = ['attendance-form'];
 
 $attendanceId = input_int('id');
 $date = input('date', date('Y-m-d'));
@@ -73,13 +72,39 @@ if (!$employee) {
 
 $isNew = !$attendanceId && !$attendance;
 $employeeId = $employee['id'];
+$employeeHolidayNames = holiday_names_between($date, $date, (int) $employeeId);
+$nonWorkingLabel = attendance_non_working_label($date, $employeeHolidayNames);
+
+if ($nonWorkingLabel !== null) {
+    include __DIR__ . '/../includes/header.php';
+    ?>
+    <div class="container-fluid py-4">
+        <div class="card border-0 shadow-sm mx-auto" style="max-width: 760px">
+            <div class="card-body p-4 p-md-5 text-center">
+                <div class="mb-3"><span class="badge bg-secondary fs-6"><?= e($nonWorkingLabel) ?> · Non-working day</span></div>
+                <h1 class="h3 mb-2">Attendance is not editable</h1>
+                <p class="text-muted mb-4"><?= e($employee['first_name'] . ' ' . $employee['last_name']) ?> has no editable attendance on <?= e(format_date($date, 'l, d F Y')) ?> because it is a non-working day.</p>
+                <a href="<?= APP_URL ?>/attendance/daily.php?date=<?= rawurlencode($date) ?>" class="btn btn-outline-primary">
+                    <i class="bi bi-arrow-left me-2"></i>Back to Daily Attendance
+                </a>
+            </div>
+        </div>
+    </div>
+    <?php
+    include __DIR__ . '/../includes/footer.php';
+    exit;
+}
+
+$pageScripts = ['attendance-form'];
 
 $errors = [];
 $formData = [
     'attendance_date' => $date,
     'check_in' => $attendance['check_in'] ?? '',
     'check_out' => $attendance['check_out'] ?? '',
-    'status' => $attendance['status'] ?? 'absent',
+    'status' => $attendance
+        ? get_attendance_status_for_times($attendance['check_in'], $attendance['check_out'], $attendance['status'])
+        : 'absent',
     'notes' => $attendance['notes'] ?? '',
 ];
 
@@ -194,7 +219,7 @@ include __DIR__ . '/../includes/header.php';
                     <div class="row g-3">
                         <div class="col-md-6">
                             <label for="check_in" class="form-label">Check In <span class="text-danger">*</span></label>
-                            <input type="datetime-local" class="form-control <?= isset($errors['check_in']) ? 'is-invalid' : '' ?>" id="check_in" name="check_in" value="<?= e($formData['check_in'] ? date('Y-m-d\TH:i', strtotime($formData['check_in'])) : '') ?>">
+                            <input type="datetime-local" class="form-control <?= isset($errors['check_in']) ? 'is-invalid' : '' ?>" id="check_in" name="check_in" value="<?= e($formData['check_in'] ? date('Y-m-d\TH:i', strtotime($formData['check_in'])) : '') ?>" data-late-threshold="<?= e(get_app_setting('attendance_late_threshold', '09:30')) ?>" data-half-day-hours="<?= e(get_app_setting('attendance_half_day_threshold', '4')) ?>">
                             <?php if (isset($errors['check_in'])): ?>
                                 <div class="invalid-feedback"><?= e($errors['check_in']) ?></div>
                             <?php endif; ?>
@@ -222,7 +247,7 @@ include __DIR__ . '/../includes/header.php';
                         <div class="col-md-6">
                             <label class="form-label">Late Threshold</label>
                             <input type="text" class="form-control" value="<?= e(get_app_setting('attendance_late_threshold', substr(LATE_THRESHOLD, 0, 5))) ?>" readonly>
-            <div class="form-text">Check-ins by this time are on time; later check-ins are marked Late</div>
+            <div class="form-text">9:00–9:30 AM is on time. Later check-ins are late, measured from this threshold (9:35 AM = 5 minutes late).</div>
                         </div>
                         <div class="col-12">
                             <label for="notes" class="form-label">Notes</label>
@@ -325,73 +350,3 @@ include __DIR__ . '/../includes/header.php';
 </form>
 
 <?php include __DIR__ . '/../includes/footer.php'; ?>
-
-<script>
-// Auto-calculate hours, late minutes, and status
-const configuredLateThreshold = <?= json_encode(get_app_setting('attendance_late_threshold', '09:30')) ?>.split(':').map(Number);
-const configuredHalfDayHours = Number(<?= json_encode(get_app_setting('attendance_half_day_threshold', '4')) ?>);
-function calculateValues() {
-    const checkIn = document.getElementById('check_in').value;
-    const checkOut = document.getElementById('check_out').value;
-    const statusSelect = document.getElementById('status');
-    
-    const hoursEl = document.getElementById('hoursWorked');
-    const lateEl = document.getElementById('lateMinutes');
-    const statusEl = document.getElementById('calcStatus');
-    
-    if (!checkIn) {
-        hoursEl.textContent = '--';
-        lateEl.textContent = '--';
-        statusEl.innerHTML = '<?= status_badge('absent') ?>';
-        return;
-    }
-    
-    const inTime = new Date(checkIn);
-    const lateThreshold = new Date(inTime);
-    lateThreshold.setHours(configuredLateThreshold[0] || 9, configuredLateThreshold[1] || 0, 0, 0);
-    
-    let lateMinutes = 0;
-    if (inTime > lateThreshold) {
-        lateMinutes = Math.round((inTime - lateThreshold) / 60000);
-    }
-    lateEl.textContent = lateMinutes > 0 ? lateMinutes + ' min' : 'On time';
-    
-    if (checkOut) {
-        const outTime = new Date(checkOut);
-        const hours = ((outTime - inTime) / 3600000).toFixed(2);
-        hoursEl.textContent = hours + ' hrs';
-        
-        // Determine status
-        let status = 'present';
-        if (lateMinutes > 0) status = 'late';
-        if (Number(hours) <= configuredHalfDayHours) status = 'half_day';
-        
-        statusEl.innerHTML = '<?= status_badge('present') ?>'.replace('Present', status.charAt(0).toUpperCase() + status.slice(1).replace('_', ' '));
-    } else {
-        hoursEl.textContent = 'In progress';
-        let status = lateMinutes > 0 ? 'late' : 'present';
-        statusEl.innerHTML = '<?= status_badge('present') ?>'.replace('Present', status.charAt(0).toUpperCase() + status.slice(1).replace('_', ' '));
-    }
-    
-    // Auto-update status select if not manually changed
-    if (checkIn && !statusSelect.dataset.manual) {
-        let status = 'present';
-        if (lateMinutes > 0) status = 'late';
-        if (checkOut) {
-            const outTime = new Date(checkOut);
-            const hours = ((outTime - inTime) / 3600000);
-            if (hours <= configuredHalfDayHours) status = 'half_day';
-        }
-        statusSelect.value = status;
-    }
-}
-
-document.getElementById('check_in')?.addEventListener('change', calculateValues);
-document.getElementById('check_out')?.addEventListener('change', calculateValues);
-document.getElementById('status')?.addEventListener('change', function() {
-    this.dataset.manual = 'true';
-});
-
-// Initialize
-calculateValues();
-</script>

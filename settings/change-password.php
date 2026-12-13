@@ -25,7 +25,7 @@ if (is_post()) {
         
         if (!$currentPassword) $errors['current_password'] = 'Current password is required';
         if (!$newPassword) $errors['new_password'] = 'New password is required';
-        elseif (strlen($newPassword) < 8) $errors['new_password'] = 'Password must be at least 8 characters';
+        elseif (($passwordError = password_policy_error($newPassword)) !== null) $errors['new_password'] = $passwordError;
         if (!$confirmPassword) $errors['confirm_password'] = 'Please confirm new password';
         elseif ($newPassword !== $confirmPassword) $errors['confirm_password'] = 'Passwords do not match';
         
@@ -37,7 +37,8 @@ if (is_post()) {
                 $errors['current_password'] = 'Current password is incorrect';
             } else {
                 $hashedPassword = hash_password($newPassword);
-                db_update('users', ['password' => $hashedPassword], 'id = ?', [$user['id']]);
+                db_update('users', ['password' => $hashedPassword, 'must_change_password' => 0], 'id = ?', [$user['id']]);
+                clear_login_failures($user['username']);
                 
                 log_activity('password_change', 'Changed own password');
                 
@@ -104,7 +105,7 @@ include __DIR__ . '/../includes/header.php';
                     <div class="mb-3">
                         <label for="new_password" class="form-label">New Password <span class="text-danger">*</span></label>
                         <div class="input-group">
-                            <input type="password" class="form-control <?= isset($errors['new_password']) ? 'is-invalid' : '' ?>" id="new_password" name="new_password" required minlength="8" autocomplete="new-password">
+                        <input type="password" class="form-control <?= isset($errors['new_password']) ? 'is-invalid' : '' ?>" id="new_password" name="new_password" required minlength="12" autocomplete="new-password">
                             <button type="button" class="btn btn-outline-secondary toggle-password" data-target="new_password">
                                 <i class="bi bi-eye"></i>
                             </button>
@@ -112,7 +113,7 @@ include __DIR__ . '/../includes/header.php';
                         <?php if (isset($errors['new_password'])): ?>
                             <div class="invalid-feedback"><?= e($errors['new_password']) ?></div>
                         <?php endif; ?>
-                        <div class="form-text">Minimum 8 characters</div>
+                        <div class="form-text">Use a secure password that meets the system password rules (at least 12 characters).</div>
                     </div>
                     
                     <div class="mb-3">

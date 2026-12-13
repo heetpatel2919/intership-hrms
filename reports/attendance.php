@@ -358,7 +358,7 @@ include __DIR__ . '/../includes/header.php';
                             <td class="text-warning fw-bold">
                                 <?php 
                                 $late = strtotime($row['check_in_time']) - strtotime($lateThreshold);
-                                echo $late > 0 ? round($late / 60) . ' min' : '0 min';
+                                echo $late > 0 ? floor($late / 60) . ' min' : '0 min';
                                 ?>
                             </td>
                             <?php else: ?>

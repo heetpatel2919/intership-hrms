@@ -33,8 +33,9 @@ CREATE TABLE `users` (
     `address` TEXT NULL,
     `profile_photo` VARCHAR(255) NULL DEFAULT NULL,
     `password` VARCHAR(255) NOT NULL,
-    `role` ENUM('admin', 'hr') NOT NULL DEFAULT 'hr',
+    `role` ENUM('admin', 'hr', 'employee') NOT NULL DEFAULT 'hr',
     `status` ENUM('active', 'inactive') NOT NULL DEFAULT 'active',
+    `must_change_password` TINYINT(1) NOT NULL DEFAULT 0,
     `last_login` TIMESTAMP NULL DEFAULT NULL,
     `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -89,6 +90,7 @@ CREATE TABLE `employees` (
     `id` INT AUTO_INCREMENT PRIMARY KEY,
     `employee_id` VARCHAR(20) NOT NULL UNIQUE,
     `user_id` INT NULL UNIQUE,
+    `employee_user_id` INT NULL UNIQUE,
     `department_id` INT NOT NULL,
     `designation_id` INT NOT NULL,
     `first_name` VARCHAR(50) NOT NULL,
@@ -104,6 +106,7 @@ CREATE TABLE `employees` (
     `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON DELETE SET NULL ON UPDATE CASCADE,
+    CONSTRAINT `fk_employee_login_user` FOREIGN KEY (`employee_user_id`) REFERENCES `users`(`id`) ON DELETE SET NULL ON UPDATE CASCADE,
     FOREIGN KEY (`department_id`) REFERENCES `departments`(`id`) ON DELETE RESTRICT ON UPDATE CASCADE,
     FOREIGN KEY (`designation_id`) REFERENCES `designations`(`id`) ON DELETE RESTRICT ON UPDATE CASCADE,
     INDEX `idx_department` (`department_id`),
@@ -305,6 +308,14 @@ CREATE TABLE `holidays` (
     INDEX `idx_holiday_date` (`holiday_date`),
     INDEX `idx_holiday_employee_date` (`employee_id`, `holiday_date`),
     CONSTRAINT `fk_holidays_employee` FOREIGN KEY (`employee_id`) REFERENCES `employees`(`id`) ON DELETE CASCADE ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- HR-approved weekend/optional-holiday dates that count as working days.
+-- National holidays are blocked by application rules and cannot be overridden.
+CREATE TABLE `attendance_working_day_overrides` (
+    `work_date` DATE PRIMARY KEY,
+    `created_by` INT NULL,
+    `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ========================================

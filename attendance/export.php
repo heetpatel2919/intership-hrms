@@ -199,13 +199,8 @@ function exportMonthly() {
             $date = sprintf('%04d-%02d-%02d', $year, $month, $day);
             $dayOfWeek = date('N', strtotime($date));
             
-            if ($dayOfWeek >= 6) {
-                $dailyStatuses[] = date('l', strtotime($date));
-                continue;
-            }
-
-            if (isset($employeeHolidayNames[$date])) {
-                $dailyStatuses[] = $employeeHolidayNames[$date];
+            if (!attendance_is_scheduled_working_day($date, $employeeHolidayNames)) {
+                $dailyStatuses[] = $employeeHolidayNames[$date] ?? date('l', strtotime($date));
                 continue;
             }
 

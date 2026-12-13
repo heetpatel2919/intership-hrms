@@ -10,7 +10,11 @@ require_once __DIR__ . '/includes/auth.php';
 
 // Redirect if already logged in
 if (is_logged_in()) {
-    redirect(APP_URL . '/dashboard.php');
+    $existingUser = current_user();
+    if ($existingUser && !empty($existingUser['must_change_password'])) {
+        redirect(APP_URL . '/settings/change-password.php');
+    }
+    redirect(APP_URL . ($existingUser && $existingUser['role'] === 'employee' ? '/employee-dashboard.php' : '/dashboard.php'));
 }
 
 $themePalette = branding_theme_palette();
@@ -37,7 +41,11 @@ if (is_post()) {
         if (empty($errors)) {
             $result = login_user($username, $password);
             if ($result['success']) {
-                redirect(APP_URL . '/dashboard.php', 'Welcome back, ' . $result['user']['username'] . '!', 'success');
+                if (!empty($result['user']['must_change_password'])) {
+                    redirect(APP_URL . '/settings/change-password.php', 'Set your own password to finish signing in.', 'warning');
+                }
+                $landingPage = $result['user']['role'] === 'employee' ? '/employee-dashboard.php' : '/dashboard.php';
+                redirect(APP_URL . $landingPage, 'Welcome back, ' . $result['user']['username'] . '!', 'success');
             } else {
                 $errors['login'] = $result['message'];
             }
