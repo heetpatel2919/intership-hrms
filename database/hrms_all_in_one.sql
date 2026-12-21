@@ -352,6 +352,26 @@ INSERT IGNORE INTO `holidays` (`name`, `holiday_date`, `holiday_type`, `is_recur
 ('Guru Nanak Birthday', '2026-11-24', 'official', FALSE, 'Gujarat public holiday 2026'),
 ('Christmas', '2026-12-25', 'official', FALSE, 'Gujarat public holiday 2026');
 
+-- Gujarat GAD notification GS/34/2026/GAD/PBH/e-file/1/2026/4611, Part I.
+-- State government office dates. Review applicability to the company calendar.
+INSERT IGNORE INTO `holidays` (`name`, `holiday_date`, `holiday_type`, `is_recurring`, `description`) VALUES
+('Makar Sankranti', '2027-01-14', 'official', FALSE, 'Gujarat GAD public holiday 2027'),
+('Maha Shivratri', '2027-03-06', 'official', FALSE, 'Gujarat GAD public holiday 2027'),
+('Ramjan-Eid (Eid-Ul-Fitr)', '2027-03-10', 'official', FALSE, 'Gujarat GAD public holiday 2027'),
+('Holi 2nd Day - Dhuleti', '2027-03-23', 'official', FALSE, 'Gujarat GAD public holiday 2027'),
+('Good Friday', '2027-03-26', 'official', FALSE, 'Gujarat GAD public holiday 2027'),
+('Chetichand', '2027-04-07', 'official', FALSE, 'Gujarat GAD public holiday 2027'),
+('Dr. Baba Saheb Ambedkar Jayanti', '2027-04-14', 'official', FALSE, 'Gujarat GAD public holiday 2027'),
+('Shree Ram Navmi', '2027-04-15', 'official', FALSE, 'Gujarat GAD public holiday 2027'),
+('Mahavir Janma Kalyanak', '2027-04-19', 'official', FALSE, 'Gujarat GAD public holiday 2027'),
+('Bakri-Eid (Eid-Ul-Adha)', '2027-05-17', 'official', FALSE, 'Gujarat GAD public holiday 2027'),
+('Muharram (Ashoora)', '2027-06-16', 'official', FALSE, 'Gujarat GAD public holiday 2027'),
+('Raksha Bandhan', '2027-08-17', 'official', FALSE, 'Gujarat GAD public holiday 2027'),
+('Janmashtami (Shravan Vad-8)', '2027-08-25', 'official', FALSE, 'Gujarat GAD public holiday 2027'),
+('Samvatsari (Chaturthi Paksha)', '2027-09-04', 'official', FALSE, 'Gujarat GAD public holiday 2027'),
+('Diwali', '2027-10-29', 'official', FALSE, 'Gujarat GAD public holiday 2027'),
+('Vikram Samvant New Year Day', '2027-10-30', 'official', FALSE, 'Gujarat GAD public holiday 2027');
+
 -- Default Leave Types
 INSERT INTO `leave_types` (`name`, `description`, `default_days`, `is_active`) VALUES
 ('Casual Leave', 'Short-term leave for personal matters', 12, TRUE),

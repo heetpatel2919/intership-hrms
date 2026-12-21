@@ -78,12 +78,16 @@ Do not import this file over an existing HRMS database; it is a fresh-install pa
 
 ### Launch preparation
 
-1. Confirm the holiday calendar and attendance rules with HR. The included Gujarat public holidays are dated for 2026. Add the applicable calendar for each following year.
+1. Confirm the holiday calendar and attendance rules with HR. Fresh installs include Gujarat state office dates for 2026 and 2027. Existing installations can review and import the 2027 dates under Settings > Holidays. The [Gujarat GAD notification](https://gujaratgr.in/wp-content/uploads/2026/11/Holiday-Notification-2027_compressed-1.pdf) covers state government offices. Confirm which dates your company observes.
 2. Review salary structures, service increments, deductions and leave balances with payroll staff before generating a real payroll. The application treats missing attendance on completed working days as absence for deductions.
 3. Deactivate departing employees to retain their history. Permanent deletion is available after downloading the employee archive and removes linked records.
 4. Configure the hosting server's PHP mail service, then enter the sender and HR addresses under Settings > Email. Send a test message and confirm receipt before enabling notifications.
 5. For scheduled CSV reports, run `tasks/run_scheduled_reports.php` with PHP CLI from the operating system scheduler every five minutes. Reports use the saved recipients and filters. Check scheduler output for failures. Existing PDF schedules require replacement with CSV schedules.
 6. Run a pilot with HR and a few employees. Compare attendance, leave balances, payroll and employee dashboards against the expected results.
+
+For local checks, run `php tasks/check_launch_readiness.php` from the project directory. It reads the current database and reports counts of blockers and warnings. The check identifies the bundled sample employee records and does not remove them.
+
+To verify the fresh installation and payroll calculations in isolation, run `php tasks/verify_fresh_install.php --run` on a local development server. It creates a uniquely named temporary database, installs the SQL, runs sample calculations and report queries, then removes that database. This command requires permission to create and remove the temporary database. It does not change the configured HRMS database.
 
 ### 3. Configure Database Connection
 Local WAMP development defaults to `localhost`, database `hrms_db`, and the WAMP `root` account. These defaults are for local development only. Production refuses the root account and an empty password.

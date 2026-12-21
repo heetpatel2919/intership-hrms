@@ -981,7 +981,7 @@ function payroll_attendance_deduction(int $employeeId, int $month, int $year, fl
 
     $approvedLeaveDates = [];
     $leaveRows = db_select(
-        'SELECT start_date, end_date FROM leave_applications
+        'SELECT start_date, end_date, total_days FROM leave_applications
          WHERE employee_id = ? AND status = ? AND start_date <= ? AND end_date >= ?',
         [$employeeId, 'approved', $periodEnd, $monthStart]
     );
@@ -990,7 +990,9 @@ function payroll_attendance_deduction(int $employeeId, int $month, int $year, fl
         $end = min($periodEnd, $leave['end_date']);
         for ($date = new DateTimeImmutable($start), $last = new DateTimeImmutable($end); $date <= $last; $date = $date->modify('+1 day')) {
             if (attendance_is_scheduled_working_day($date->format('Y-m-d'), $holidayNames)) {
-                $approvedLeaveDates[$date->format('Y-m-d')] = true;
+                $key = $date->format('Y-m-d');
+                $fraction = $leave['start_date'] === $leave['end_date'] && (float) $leave['total_days'] === 0.5 ? 0.5 : 1.0;
+                $approvedLeaveDates[$key] = max($approvedLeaveDates[$key] ?? 0.0, $fraction);
             }
         }
     }
@@ -999,15 +1001,16 @@ function payroll_attendance_deduction(int $employeeId, int $month, int $year, fl
     $halfDays = 0.0;
     for ($date = new DateTimeImmutable($monthStart), $last = new DateTimeImmutable($periodEnd); $date <= $last; $date = $date->modify('+1 day')) {
         $dateKey = $date->format('Y-m-d');
-        if (!attendance_is_scheduled_working_day($dateKey, $holidayNames) || ($dateOfJoining && $dateKey < $dateOfJoining) || isset($approvedLeaveDates[$dateKey])) {
+        if (!attendance_is_scheduled_working_day($dateKey, $holidayNames) || ($dateOfJoining && $dateKey < $dateOfJoining)) {
             continue;
         }
         $scheduledDays++;
         $status = $attendanceByDate[$dateKey] ?? 'absent';
+        $paidLeave = $approvedLeaveDates[$dateKey] ?? 0.0;
         if ($status === 'absent') {
-            $absentDays++;
+            $absentDays += max(0.0, 1.0 - $paidLeave);
         } elseif ($status === 'half_day') {
-            $halfDays++;
+            $halfDays += max(0.0, 0.5 - $paidLeave) * 2;
         }
     }
 

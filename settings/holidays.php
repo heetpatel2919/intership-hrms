@@ -29,6 +29,28 @@ if (is_post()) {
     }
 
     $action = input('action');
+    if ($action === 'import_gujarat_2027') {
+        $calendar = require __DIR__ . '/../includes/gujarat_holidays_2027.php';
+        $added = 0;
+        try {
+            db()->beginTransaction();
+            foreach ($calendar as $date => $name) {
+                $existing = db_select_one('SELECT id FROM holidays WHERE holiday_date = ? AND name = ? AND employee_id IS NULL', [$date, $name]);
+                if ($existing) continue;
+                db_insert('holidays', [
+                    'name' => $name, 'holiday_date' => $date, 'holiday_type' => 'official',
+                    'is_recurring' => 0, 'description' => 'Gujarat GAD public holiday 2027',
+                ]);
+                $added++;
+            }
+            db()->commit();
+        } catch (Throwable $e) {
+            if (db()->inTransaction()) db()->rollBack();
+            redirect(APP_URL . '/settings/holidays.php', 'The calendar could not be imported.', 'error');
+        }
+        log_activity('holiday_calendar_import', "Imported Gujarat 2027 calendar: {$added} entries");
+        redirect(APP_URL . '/settings/holidays.php', "Added {$added} Gujarat 2027 holidays. Existing entries were retained.", 'success');
+    }
     if ($action === 'add') {
         $name = trim(input('name'));
         $holidayDate = input('date');
@@ -85,6 +107,21 @@ include __DIR__ . '/../includes/header.php';
         <i class="bi bi-plus-circle me-2"></i> Add Holiday
     </button>
 </div>
+
+<div class="card mb-4"><div class="card-body">
+    <h2 class="h5">Gujarat public holidays for 2027</h2>
+    <p class="text-muted">The state notification applies to government offices. Review the dates against your company calendar before importing. National holidays already recur in HRMS.</p>
+    <details class="mb-3"><summary>Review the 16 state holiday dates</summary>
+        <ul class="mt-2 mb-2"><?php foreach ((require __DIR__ . '/../includes/gujarat_holidays_2027.php') as $date => $name): ?>
+            <li><?= e(format_date($date)) ?> · <?= e($name) ?></li>
+        <?php endforeach; ?></ul>
+    </details>
+    <p><a href="https://gujaratgr.in/wp-content/uploads/2026/11/Holiday-Notification-2027_compressed-1.pdf" target="_blank" rel="noopener">Read the Gujarat GAD notification</a></p>
+    <form method="POST" onsubmit="return confirm('Add these dates as official holidays for all employees?')">
+        <?= csrf_field() ?><input type="hidden" name="action" value="import_gujarat_2027">
+        <button class="btn btn-outline-primary" type="submit">Import Gujarat 2027 calendar</button>
+    </form>
+</div></div>
 
 <!-- Holidays Table -->
 <div class="card">
