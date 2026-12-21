@@ -1,38 +1,12 @@
 <?php
-/**
- * Test Email
- * HRMS - Human Resource Management System
- */
-
 require_once __DIR__ . '/../config/config.php';
 require_once __DIR__ . '/../includes/functions.php';
 require_once __DIR__ . '/../includes/auth.php';
+require_once __DIR__ . '/../includes/notifications.php';
 
-header('Content-Type: application/json');
-
-if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-    http_response_code(405);
-    echo json_encode(['success' => false, 'message' => 'Method not allowed']);
-    exit;
-}
-
-if (!verify_csrf()) {
-    http_response_code(403);
-    echo json_encode(['success' => false, 'message' => 'Invalid CSRF token']);
-    exit;
-}
-
-require_login();
 require_admin();
-
-$email = trim(input('email'));
-if (!$email || !validate_email($email)) {
-    echo json_encode(['success' => false, 'message' => 'Invalid email address']);
-    exit;
-}
-
-http_response_code(501);
-echo json_encode([
-    'success' => false,
-    'message' => 'Email delivery is not configured. No email was sent.',
-]);
+if (!is_post() || !verify_csrf()) redirect(APP_URL . '/settings/email.php', 'Invalid request.', 'error');
+$recipient = trim(input('email'));
+if (!validate_email($recipient)) redirect(APP_URL . '/settings/email.php', 'Enter a valid email address.', 'error');
+$sent = hrms_send_mail($recipient, 'HRMS test email', 'This is a test message from HRMS.');
+redirect(APP_URL . '/settings/email.php', $sent ? 'Test message submitted to the mail service. Check the recipient inbox.' : 'The mail service could not accept the message. Check the sender and hosting mail service.', $sent ? 'success' : 'error');

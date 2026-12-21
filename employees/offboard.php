@@ -15,17 +15,22 @@ if (!$employee) redirect(APP_URL . '/employees/', 'Employee not found.', 'error'
 
 if (is_post()) {
     if (!verify_csrf()) redirect(APP_URL . '/employees/', 'Invalid CSRF token.', 'error');
-    if (input('confirm_archive') !== '1') {
-        redirect(APP_URL . '/employees/offboard.php?id=' . $employeeId . '&status=' . $targetStatus, 'Confirm that you have saved the employee archive before continuing.', 'error');
-    }
     $action = input('offboard_action');
     if (!in_array($action, ['deactivate', 'delete'], true)) {
         redirect(APP_URL . '/employees/offboard.php?id=' . $employeeId . '&status=' . $targetStatus, 'Choose deactivation or permanent deletion.', 'error');
     }
+    if ($action === 'deactivate') {
+        db_update('employees', ['status' => $targetStatus], 'id = ?', [$employeeId]);
+        log_activity('employee_deactivate', 'Deactivated employee ' . $employee['employee_id']);
+        redirect(APP_URL . '/employees/', 'Employee deactivated. Historical records have been retained.', 'success');
+    }
+    if (input('confirm_archive') !== '1') {
+        redirect(APP_URL . '/employees/offboard.php?id=' . $employeeId . '&status=' . $targetStatus, 'Confirm that you have saved the employee archive before continuing.', 'error');
+    }
 
     try {
         db()->beginTransaction();
-        // Remove all employee-linked business records on either offboarding path.
+        // Permanent deletion removes employee-linked business records.
         foreach (['attendance', 'payroll', 'salary_structures', 'leave_applications', 'leave_balances', 'holidays'] as $table) {
             db_delete($table, 'employee_id = ?', [$employeeId]);
         }
@@ -36,11 +41,7 @@ if (is_post()) {
             db_delete('users', 'id = ? AND role = "employee"', [$employee['employee_user_id']]);
         }
 
-        if ($action === 'delete') {
-            db_delete('employees', 'id = ?', [$employeeId]);
-        } else {
-            db_update('employees', ['status' => $targetStatus, 'profile_photo' => null], 'id = ?', [$employeeId]);
-        }
+        db_delete('employees', 'id = ?', [$employeeId]);
         db()->commit();
     } catch (Throwable $e) {
         if (db()->inTransaction()) db()->rollBack();
@@ -49,8 +50,8 @@ if (is_post()) {
     }
 
     if (!empty($employee['profile_photo'])) delete_upload($employee['profile_photo']);
-    log_activity($action === 'delete' ? 'employee_permanently_deleted' : 'employee_deactivated_and_data_purged', 'Completed employee offboarding for ' . $employee['employee_id']);
-    redirect(APP_URL . '/employees/', $action === 'delete' ? 'Employee and associated data permanently deleted.' : 'Employee data removed and profile deactivated.', 'success');
+    log_activity('employee_permanently_deleted', 'Completed employee offboarding for ' . $employee['employee_id']);
+    redirect(APP_URL . '/employees/', 'Employee and associated data permanently deleted.', 'success');
 }
 
 $pageTitle = 'Employee Offboarding';
@@ -72,13 +73,13 @@ $employeeName = $employee['first_name'] . ' ' . $employee['last_name'];
 </div>
 <div class="card shadow-sm border-warning"><div class="card-header"><h2 class="h5 mb-0">2. Choose an offboarding action</h2></div>
     <div class="card-body">
-        <div class="alert alert-warning"><strong>Associated employee records will be permanently removed</strong> in both choices, including attendance, payroll, leave requests and balances, salary structures, employee-specific holidays, and the employee login account.</div>
-        <p><strong>Deactivate</strong> keeps a basic inactive employee profile for administration. <strong>Delete permanently</strong> also removes that profile and cannot be undone.</p>
-        <form method="POST" onsubmit="return confirm('This permanently removes the employee-linked records. Have you downloaded the archive?');">
+        <p><strong>Deactivate</strong> keeps the employee profile and historical records. <strong>Delete permanently</strong> removes the profile, login and linked records and cannot be undone.</p>
+        <form method="POST">
             <?= csrf_field() ?>
-            <div class="form-check mb-3"><input class="form-check-input" type="checkbox" value="1" id="confirm_archive" name="confirm_archive" required><label class="form-check-label" for="confirm_archive">I have downloaded and saved the employee archive.</label></div>
-            <button class="btn btn-warning" name="offboard_action" value="deactivate" type="submit">Deactivate and purge linked data</button>
-            <button class="btn btn-danger ms-2" name="offboard_action" value="delete" type="submit">Permanently delete employee and data</button>
+            <button class="btn btn-warning mb-3" name="offboard_action" value="deactivate" type="submit" onclick="return confirm('Deactivate this employee and retain their history?')">Deactivate employee</button>
+            <div class="alert alert-warning">Permanent deletion removes attendance, payroll, leave, salary and linked account records.</div>
+            <div class="form-check mb-3"><input class="form-check-input" type="checkbox" value="1" id="confirm_archive" name="confirm_archive" onchange="document.getElementById('delete_employee').disabled = !this.checked"><label class="form-check-label" for="confirm_archive">I have downloaded and saved the employee archive.</label></div>
+            <button class="btn btn-danger" id="delete_employee" name="offboard_action" value="delete" type="submit" disabled onclick="return confirm('Permanently delete this employee and linked records?')">Permanently delete employee and data</button>
         </form>
     </div>
 </div>

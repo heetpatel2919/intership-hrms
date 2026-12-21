@@ -7,6 +7,7 @@
 require_once __DIR__ . '/../config/config.php';
 require_once __DIR__ . '/../includes/functions.php';
 require_once __DIR__ . '/../includes/auth.php';
+require_once __DIR__ . '/../includes/notifications.php';
 
 require_login();
 require_hr();
@@ -28,6 +29,7 @@ $monthName = date('F Y', mktime(0, 0, 0, $month, 1, $year));
 $errors = [];
 $success = false;
 $generatedCount = 0;
+$notifyRecipients = [];
 
 // Get employees with salary structures
 $where = 'WHERE e.status = "active"';
@@ -161,10 +163,14 @@ if (is_post() && input('action') === 'generate') {
                         ]);
                     }
                     $generatedCount++;
+                    if (!$exists) $notifyRecipients[] = (string) $emp['email'];
                 }
                 
                 db()->commit();
                 $success = true;
+                foreach ($notifyRecipients as $recipient) {
+                    hrms_notify('payroll_generated', $recipient, 'Payroll generated', "Your payroll for {$monthName} is available in HRMS.");
+                }
                 
                 log_activity('payroll_generate', "Generated payroll for {$generatedCount} employees for {$monthName}");
             } catch (Exception $e) {

@@ -29,7 +29,7 @@ A professional Human Resource Management System built with Core PHP, MySQL, and 
 - **Reports**: 
   - Employee, Department, Attendance, Leave, Payroll reports
   - Custom report builder with flexible filters and column selection
-  - Scheduled report configuration (automated delivery is not enabled)
+  - Scheduled CSV report delivery through the PHP mail service
   - CSV export for all reports
   - Print-friendly layouts
 - **Settings**: 
@@ -38,7 +38,7 @@ A professional Human Resource Management System built with Core PHP, MySQL, and 
   - Persisted organization information
   - Session timeout, maintenance mode, password policy and upload limits
   - Persisted attendance and leave policy settings
-  - SMTP email delivery is not configured; email test reports this explicitly
+  - Email notifications and test messages through the server's PHP mail service
   - Holiday records (national, religious, company)
   - Backup and restore tools
   - Activity logs with filtering
@@ -72,9 +72,18 @@ C:\wamp64\www\hrms\
 1. Open phpMyAdmin (http://localhost/phpmyadmin)
 2. Import `database/hrms_all_in_one.sql` (it creates and selects `hrms_db`)
 
-The all-in-one file includes the current schema, default leave types and holiday records, and fictional demo employees, attendance, leave, and payroll records. Import it only into a fresh database. Review and remove the demo data before using the installation for real company records.
+The all-in-one file includes the current schema, default leave types and holiday records. It contains no demo employees, attendance, leave applications or payroll records. Import it only into a fresh database.
 
 Do not import this file over an existing HRMS database; it is a fresh-install package.
+
+### Launch preparation
+
+1. Confirm the holiday calendar and attendance rules with HR. The included Gujarat public holidays are dated for 2026. Add the applicable calendar for each following year.
+2. Review salary structures, service increments, deductions and leave balances with payroll staff before generating a real payroll. The application treats missing attendance on completed working days as absence for deductions.
+3. Deactivate departing employees to retain their history. Permanent deletion is available after downloading the employee archive and removes linked records.
+4. Configure the hosting server's PHP mail service, then enter the sender and HR addresses under Settings > Email. Send a test message and confirm receipt before enabling notifications.
+5. For scheduled CSV reports, run `tasks/run_scheduled_reports.php` with PHP CLI from the operating system scheduler every five minutes. Reports use the saved recipients and filters. Check scheduler output for failures. Existing PDF schedules require replacement with CSV schedules.
+6. Run a pilot with HR and a few employees. Compare attendance, leave balances, payroll and employee dashboards against the expected results.
 
 ### 3. Configure Database Connection
 Local WAMP development defaults to `localhost`, database `hrms_db`, and the WAMP `root` account. These defaults are for local development only. Production refuses the root account and an empty password.
@@ -186,7 +195,7 @@ hrms/
 │   ├── holidays.php         # Holiday management
 │   └── leave.php            # Leave policies, workflows, encashment
 ├── database/
-│   └── hrms_all_in_one.sql  # Current schema + default and demo data; fresh installs
+│   └── hrms_all_in_one.sql  # Current schema and reference data; fresh installs
 ├── uploads/
 │   ├── profiles/            # Employee profile photos
 │   └── documents/           # Document uploads
@@ -218,9 +227,9 @@ Employees are assigned unique IDs in format: `EMP-YYYY-XXXX`
 
 ## Payroll Calculation
 
-**Gross Salary** = Basic + HRA + Transport + Medical + Other Allowances
+**Gross Salary** = Basic + HRA + Transport + Medical + Other Allowances + service increment
 
-**Net Salary** = Gross - (PF + Tax + Other Deductions)
+**Net Salary** = Gross - (PF + Tax + Other Deductions + attendance deduction), with a minimum of zero.
 
 > **Note**: Calculation rules are configurable in salary structures. Statutory rates (PF, ESI, Professional Tax, TDS) vary by jurisdiction and must be configured per organization.
 

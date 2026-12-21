@@ -939,11 +939,16 @@ function payroll_service_increment(?string $dateOfJoining, int $month, int $year
     $joiningDate = new DateTimeImmutable($dateOfJoining);
     $fiveYearAnniversary = $joiningDate->modify('+5 years');
     $tenYearAnniversary = $joiningDate->modify('+10 years');
+    // Past payroll uses the end of its period. Current and future payroll
+    // cannot award service that has not yet been completed.
+    $periodEnd = new DateTimeImmutable(sprintf('%04d-%02d-01', $year, $month));
+    $periodEnd = $periodEnd->modify('last day of this month');
     $today = new DateTimeImmutable('today');
-    if ($tenYearAnniversary <= $today) {
+    $eligibilityDate = $periodEnd < $today ? $periodEnd : $today;
+    if ($tenYearAnniversary <= $eligibilityDate) {
         return 20000.0;
     }
-    return $fiveYearAnniversary <= $today ? 10000.0 : 0.0;
+    return $fiveYearAnniversary <= $eligibilityDate ? 10000.0 : 0.0;
 }
 
 /** Calculate unpaid absence and half-day deductions for a payroll month.

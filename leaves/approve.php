@@ -6,6 +6,7 @@
 require_once __DIR__ . '/../config/config.php';
 require_once __DIR__ . '/../includes/functions.php';
 require_once __DIR__ . '/../includes/auth.php';
+require_once __DIR__ . '/../includes/notifications.php';
 
 require_login();
 require_hr();
@@ -17,7 +18,7 @@ if (!$applicationId || !in_array($action, ['approve', 'reject'], true)) {
 }
 
 $application = db_select_one(
-    'SELECT la.*, e.employee_id AS employee_code, e.first_name, e.last_name, e.gender, lt.name AS leave_type_name
+    'SELECT la.*, e.employee_id AS employee_code, e.first_name, e.last_name, e.gender, e.email AS employee_email, lt.name AS leave_type_name
      FROM leave_applications la
      JOIN employees e ON e.id = la.employee_id
      JOIN leave_types lt ON lt.id = la.leave_type_id
@@ -56,6 +57,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             redirect(APP_URL . '/leaves/applications.php', 'This application has already been processed', 'warning');
         }
         log_activity('leave_reject', "Rejected leave application #{$applicationId}");
+        hrms_notify('leave_decision', (string) $application['employee_email'], 'Leave request rejected', 'Your leave request was rejected. Please see the details in HRMS.');
         redirect(APP_URL . '/leaves/applications.php', 'Leave application rejected', 'success');
     }
 
@@ -89,6 +91,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $stmt->execute([(float) $application['total_days'], $balance['id']]);
         db()->commit();
         log_activity('leave_approve', "Approved leave application #{$applicationId}");
+        hrms_notify('leave_decision', (string) $application['employee_email'], 'Leave request approved', 'Your leave request was approved. Please see the details in HRMS.');
         redirect(APP_URL . '/leaves/applications.php', 'Leave application approved successfully', 'success');
     } catch (Throwable $e) {
         if (db()->inTransaction()) {

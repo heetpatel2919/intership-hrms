@@ -7,6 +7,7 @@
 require_once __DIR__ . '/../config/config.php';
 require_once __DIR__ . '/../includes/functions.php';
 require_once __DIR__ . '/../includes/auth.php';
+require_once __DIR__ . '/../includes/notifications.php';
 
 require_login();
 $user = current_user();
@@ -101,11 +102,12 @@ if (is_post()) {
         if ($formData['start_date'] && $formData['end_date'] && validate_date($formData['start_date']) && validate_date($formData['end_date'])) {
             $start = strtotime($formData['start_date']);
             $end = strtotime($formData['end_date']);
-            $holidayDates = $allowHolidayLeave ? [] : holiday_dates_between($formData['start_date'], $formData['end_date'], (int) $employeeId);
+            $holidayNames = holiday_names_between($formData['start_date'], $formData['end_date'], (int) $employeeId);
             $current = $start;
             while ($current <= $end) {
-                $isWorkingDay = $allowWeekendLeave || date('N', $current) < 6;
-                $isHoliday = in_array(date('Y-m-d', $current), $holidayDates, true);
+                $dateKey = date('Y-m-d', $current);
+                $isWorkingDay = $allowWeekendLeave || !is_weekend($dateKey) || attendance_is_marked_working_day($dateKey);
+                $isHoliday = isset($holidayNames[$dateKey]);
                 if ($isWorkingDay && ($allowHolidayLeave || !$isHoliday)) {
                     $totalDays += 1;
                 }
@@ -180,6 +182,7 @@ if (is_post()) {
             ]);
             
             log_activity('leave_apply', "Applied for leave: {$formData['start_date']} to {$formData['end_date']} ({$totalDays} days)");
+            hrms_notify('leave_applied', get_app_setting('mail_hr_email', ''), 'New leave request', 'A leave request has been submitted. Please review it in HRMS.');
             
             redirect(APP_URL . '/leaves/applications.php', 'Leave application submitted successfully', 'success');
         }

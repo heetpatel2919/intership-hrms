@@ -7,6 +7,7 @@
 require_once __DIR__ . '/../config/config.php';
 require_once __DIR__ . '/../includes/functions.php';
 require_once __DIR__ . '/../includes/auth.php';
+require_once __DIR__ . '/../includes/notifications.php';
 
 require_login();
 require_admin(); // Only admins can mark as paid
@@ -43,6 +44,8 @@ if ($action === 'mark_paid') {
     ], 'id = ?', [$payrollId]);
     
     log_activity('payroll_payment', "Marked payroll #{$payrollId} as paid for employee ID {$payroll['employee_id']}");
+    $employee = db_select_one('SELECT email FROM employees WHERE id = ?', [$payroll['employee_id']]);
+    if ($employee) hrms_notify('payroll_paid', (string) $employee['email'], 'Payroll marked paid', 'Your payroll has been marked paid. Please view the details in HRMS.');
     
     redirect(APP_URL . '/payroll/view.php?id=' . $payrollId, 'Payroll marked as paid successfully', 'success');
 } elseif ($action === 'mark_pending') {

@@ -91,8 +91,8 @@ include __DIR__ . '/includes/header.php';
                         $rowStatus = get_attendance_status_for_times($row['check_in'], $row['check_out'], $row['status']); ?>
                         <tr>
                             <td class="text-nowrap"><?= e(format_date($row['attendance_date'])) ?></td>
-                            <td><?= $row['check_in'] ? e(format_time($row['check_in'])) : '—' ?></td>
-                            <td><?= $row['check_out'] ? e(format_time($row['check_out'])) : '—' ?></td>
+                            <td><?= !$nonWorking && $row['check_in'] ? e(format_time($row['check_in'])) : '—' ?></td>
+                            <td><?= !$nonWorking && $row['check_out'] ? e(format_time($row['check_out'])) : '—' ?></td>
                             <td><?= $nonWorking !== null ? '<span class="badge bg-secondary">' . e($nonWorking) . '</span>' : status_badge($rowStatus) ?></td>
                         </tr>
                     <?php endforeach; endif; ?>

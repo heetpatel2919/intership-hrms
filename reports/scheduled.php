@@ -7,9 +7,11 @@
 require_once __DIR__ . '/../config/config.php';
 require_once __DIR__ . '/../includes/functions.php';
 require_once __DIR__ . '/../includes/auth.php';
+require_once __DIR__ . '/../includes/scheduled_reports.php';
 
 require_login();
 require_admin();
+ensure_payroll_increment_column();
 
 $pageTitle = 'Scheduled Reports';
 
@@ -36,8 +38,15 @@ if (is_post()) {
             $isActive = input('is_active') ? 1 : 0;
             
             if (!$name) $errors['name'] = 'Report name is required';
-            if (!$reportType) $errors['report_type'] = 'Report type is required';
-            if (!$schedule) $errors['schedule'] = 'Schedule is required';
+            if (!isset(hrms_report_types()[$reportType])) $errors['report_type'] = 'Choose a supported report type';
+            if (!in_array($schedule, ['daily', 'weekly', 'monthly'], true)) $errors['schedule'] = 'Invalid schedule';
+            if ($dayOfWeek < 1 || $dayOfWeek > 7 || $dayOfMonth < 1 || $dayOfMonth > 31
+                || !preg_match('/^(?:[01]\d|2[0-3]):[0-5]\d$/', $time)) $errors['time'] = 'Invalid schedule time or day';
+            if ($format !== 'csv') $errors['format'] = 'Scheduled delivery supports CSV';
+            $decodedParameters = json_decode($parameters, true);
+            if (!is_array($decodedParameters) || array_diff(array_keys($decodedParameters), ['department', 'status', 'date_from', 'date_to'])) {
+                $errors['parameters'] = 'Use only department, status, date_from and date_to parameters';
+            }
             if (!$recipients) $errors['recipients'] = 'At least one recipient email is required';
             if (!filter_var($recipients, FILTER_VALIDATE_EMAIL)) {
                 // Check if multiple emails
@@ -64,6 +73,7 @@ if (is_post()) {
                     'format' => $format,
                     'parameters' => $parameters,
                     'is_active' => $isActive,
+                    'next_run' => hrms_next_report_run($schedule, $dayOfWeek, $dayOfMonth, $time)->format('Y-m-d H:i:s'),
                     'created_by' => $_SESSION['user_id'],
                 ]);
                 
@@ -73,9 +83,13 @@ if (is_post()) {
             }
         } elseif ($action === 'toggle') {
             $id = input_int('id');
-            $report = db_select_one('SELECT is_active FROM scheduled_reports WHERE id = ?', [$id]);
+            $report = db_select_one('SELECT * FROM scheduled_reports WHERE id = ?', [$id]);
             if ($report) {
-                db_update('scheduled_reports', ['is_active' => !$report['is_active']], 'id = ?', [$id]);
+                $updates = ['is_active' => !$report['is_active']];
+                if ($updates['is_active']) {
+                    $updates['next_run'] = hrms_next_report_run($report['schedule'], (int) $report['day_of_week'], (int) $report['day_of_month'], substr($report['time'], 0, 5))->format('Y-m-d H:i:s');
+                }
+                db_update('scheduled_reports', $updates, 'id = ?', [$id]);
                 log_activity('scheduled_report_toggle', "Toggled scheduled report ID {$id}");
                 redirect(APP_URL . '/reports/scheduled.php', 'Report status updated', 'success');
             }
@@ -91,9 +105,13 @@ if (is_post()) {
             $id = input_int('id');
             $report = db_select_one('SELECT * FROM scheduled_reports WHERE id = ?', [$id]);
             if ($report) {
-                // Execute report immediately (simplified - in production would use a job queue)
-                log_activity('scheduled_report_run', "Manually executed scheduled report: {$report['name']}");
-                redirect(APP_URL . '/reports/scheduled.php', 'Report executed. Check email for results.', 'success');
+                try {
+                    hrms_deliver_report($report);
+                    log_activity('scheduled_report_run', "Submitted scheduled report: {$report['name']}");
+                    redirect(APP_URL . '/reports/scheduled.php', 'Report submitted to the mail service.', 'success');
+                } catch (Throwable $e) {
+                    redirect(APP_URL . '/reports/scheduled.php', $e->getMessage(), 'error');
+                }
             }
         }
     }
@@ -119,6 +137,9 @@ include __DIR__ . '/../includes/header.php';
         <i class="bi bi-plus-circle me-2"></i> Schedule Report
     </button>
 </div>
+<?php foreach ($errors as $error): ?>
+    <div class="alert alert-danger"><?= e($error) ?></div>
+<?php endforeach; ?>
 
 <!-- Scheduled Reports Table -->
 <div class="card">
@@ -230,32 +251,9 @@ include __DIR__ . '/../includes/header.php';
                             <label class="form-label">Report Type <span class="text-danger">*</span></label>
                             <select class="form-select" name="report_type" required>
                                 <option value="">Select Report Type</option>
-                                <optgroup label="Employee Reports">
-                                    <option value="employee_directory">Employee Directory</option>
-                                    <option value="employee_detailed">Detailed Employee Profiles</option>
-                                    <option value="employee_contact">Contact Directory</option>
-                                </optgroup>
-                                <optgroup label="Department Reports">
-                                    <option value="department_summary">Department Summary</option>
-                                    <option value="department_employees">Department-wise Employees</option>
-                                    <option value="department_budget">Department Salary Budget</option>
-                                </optgroup>
-                                <optgroup label="Attendance Reports">
-                                    <option value="attendance_daily">Daily Attendance</option>
-                                    <option value="attendance_monthly">Monthly Attendance</option>
-                                    <option value="attendance_late">Late Comers Report</option>
-                                </optgroup>
-                                <optgroup label="Leave Reports">
-                                    <option value="leave_applications">Leave Applications</option>
-                                    <option value="leave_balances">Leave Balances</option>
-                                    <option value="leave_trends">Leave Trends</option>
-                                </optgroup>
-                                <optgroup label="Payroll Reports">
-                                    <option value="payroll_monthly">Monthly Payroll</option>
-                                    <option value="payroll_salary_slips">Salary Slips</option>
-                                    <option value="payroll_payments">Payment Status</option>
-                                    <option value="payroll_tax">Tax Summary</option>
-                                </optgroup>
+                                <?php foreach (hrms_report_types() as $value => $label): ?>
+                                    <option value="<?= e($value) ?>"><?= e($label) ?></option>
+                                <?php endforeach; ?>
                             </select>
                         </div>
                         <div class="col-md-4">
@@ -294,12 +292,12 @@ include __DIR__ . '/../includes/header.php';
                             <label class="form-label">Format</label>
                             <select class="form-select" name="format">
                                 <option value="csv">CSV</option>
-                                <option value="pdf">PDF (if supported)</option>
                             </select>
                         </div>
                         <div class="col-md-6">
                             <label class="form-label">Parameters (JSON)</label>
                             <textarea class="form-control" name="parameters" rows="3" placeholder='{"department": 1, "status": "active"}'>{}</textarea>
+                            <small class="text-muted">Optional filters are department, status, date_from and date_to. Availability depends on the report.</small>
                         </div>
                         <div class="col-12">
                             <div class="form-check">
